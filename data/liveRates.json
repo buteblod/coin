@@ -1,0 +1,35 @@
+{
+  "updatedAt": "2027-01-01T13:45:40Z",
+  "updatedAtMinsk": "2027-01-01 16:45 MSK+0",
+  "rates": {
+    "RUB": 83.0028,
+    "EUR": 0.9459,
+    "BYN": 3.0276,
+    "XAU_USD": 3577.63
+  },
+  "cbr": {
+    "usdRub": 83.0028,
+    "goldPerGramRub": 9536.78,
+    "asOf": "2026-12-31",
+    "source": "https://www.cbr.ru/hd_base/metall/metall_base_new/"
+  },
+  "nbrb": {
+    "usdByn": 3.0276,
+    "asOf": "2027-01-01",
+    "source": "https://api.nbrb.by/exrates/rates/431"
+  },
+  "bsdm": {
+    "gold900PerGramByn": 316.98,
+    "goldPurePerGramByn": 352.2,
+    "asOf": "2027-01-01",
+    "source": "https://bsdm.by/prejskurant/"
+  },
+  "sources": {
+    "gold_world": "OK (3577.63 USD/oz)",
+    "fx_world": "OK (EUR=0.9459)",
+    "nbrb_usd": "OK (3.0276 BYN, 2027-01-01)",
+    "cbr_usd": "OK (83.0028 RUB)",
+    "cbr_gold": "OK (9536.78 RUB/g, 2026-12-31)",
+    "bsdm": "OK via direct (900=316.98, pure=352.2)"
+  }
+}

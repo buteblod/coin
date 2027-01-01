@@ -1,4 +1,4 @@
-import { convertFromUsd, formatMoney, getRatesState, getBsdmState } from './rates.js';
+import { convertFromUsd, formatMoney, getRatesState, getBsdmState, getCbrState } from './rates.js';
 
 let chartInstance = null;
 
@@ -288,10 +288,15 @@ export function renderSalesChart(canvas, {
   if (showMetal) {
     const isBynBsdm = currency === 'BYN';
     const bsdm = getBsdmState();
-    const weightGr = pureGoldOz * 31.1034768 / 0.9;
+    const cbr = getCbrState();
+    const isRubCbr = currency === 'RUB' && cbr && cbr.goldPerGramRub > 0;
+    const pureGoldGr = pureGoldOz * 31.1034768;
+    const weightGr = pureGoldGr / 0.9;
     const metalNowDisplay = isBynBsdm
       ? weightGr * (bsdm.gold900PerGramByn || 316.98)
-      : convertFromUsd(pureGoldOz * spotUsd, currency);
+      : (isRubCbr
+        ? pureGoldGr * cbr.goldPerGramRub
+        : convertFromUsd(pureGoldOz * spotUsd, currency));
     const metalPts = [];
     for (let y = minYear; y <= maxYear; y++) {
       const ratio = HIST_GOLD_RATIO[y] || (y >= 2026 ? 1.0 : 0.45);
@@ -301,7 +306,9 @@ export function renderSalesChart(canvas, {
       metalPts.unshift({ x: minYear, y: metalPts[0].y });
     }
     datasets.push({
-      label: isBynBsdm ? 'Скупка металла (bsdm.by)' : 'Цена по металлу',
+      label: isBynBsdm
+        ? 'Скупка металла (bsdm.by)'
+        : (isRubCbr ? 'Цена по металлу (ЦБ РФ)' : 'Цена по металлу'),
       type: 'line',
       data: metalPts,
       borderColor: '#d97706',

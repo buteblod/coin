@@ -3,11 +3,13 @@ import { CONFIG } from '../config.js';
 const CACHE_KEY = 'gold_coins_rates_v1';
 const BSDM_CACHE_KEY = 'gold_coins_bsdm_v1';
 const BSDM_URL = 'https://bsdm.by/prejskurant/';
+const CBR_METALL_URL = 'https://www.cbr.ru/hd_base/metall/metall_base_new/';
 
 let state = {
   rates: { ...CONFIG.fallbackRates },
   source: 'fallback',
   updatedAt: null,
+  updatedAtMinsk: null,
   isLive: false,
 };
 
@@ -17,6 +19,15 @@ let bsdmState = {
   asOf: '2026-12-31',
   source: BSDM_URL,
   sourceType: 'snapshot',
+  updatedAt: null,
+};
+
+let cbrState = {
+  goldPerGramRub: null,
+  usdRub: null,
+  asOf: null,
+  source: CBR_METALL_URL,
+  sourceType: 'none',
   updatedAt: null,
 };
 
@@ -209,8 +220,68 @@ export async function loadBsdmRates(forceRefresh = false) {
   return bsdmState;
 }
 
+async function loadLiveRatesFile(forceRefresh = false) {
+  try {
+    const url = forceRefresh ? `data/liveRates.json?_t=${Date.now()}` : 'data/liveRates.json';
+    const res = await fetchWithTimeout(url, 5000);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.rates) return null;
+
+    const nextRates = { ...CONFIG.fallbackRates };
+    if (Number.isFinite(Number(data.rates.RUB))) nextRates.RUB = Number(data.rates.RUB);
+    if (Number.isFinite(Number(data.rates.EUR))) nextRates.EUR = Number(data.rates.EUR);
+    if (Number.isFinite(Number(data.rates.BYN))) nextRates.BYN = Number(data.rates.BYN);
+    if (Number.isFinite(Number(data.rates.XAU_USD))) nextRates.XAU_USD = Number(data.rates.XAU_USD);
+
+    state = {
+      rates: nextRates,
+      source: 'live-file',
+      updatedAt: data.updatedAt ? Date.parse(data.updatedAt) || Date.now() : Date.now(),
+      updatedAtMinsk: data.updatedAtMinsk || null,
+      isLive: true,
+    };
+    writeCache(CACHE_KEY, state);
+
+    if (data.bsdm && Number.isFinite(Number(data.bsdm.gold900PerGramByn))) {
+      bsdmState = {
+        gold900PerGramByn: Number(data.bsdm.gold900PerGramByn),
+        goldPurePerGramByn: Number(data.bsdm.goldPurePerGramByn) || bsdmState.goldPurePerGramByn,
+        asOf: data.bsdm.asOf || bsdmState.asOf,
+        source: data.bsdm.source || BSDM_URL,
+        sourceType: 'live-file',
+        updatedAt: Date.now(),
+      };
+      writeCache(BSDM_CACHE_KEY, bsdmState);
+    }
+
+    if (data.cbr && Number.isFinite(Number(data.cbr.goldPerGramRub)) && Number(data.cbr.goldPerGramRub) > 0) {
+      cbrState = {
+        goldPerGramRub: Number(data.cbr.goldPerGramRub),
+        usdRub: Number.isFinite(Number(data.cbr.usdRub)) ? Number(data.cbr.usdRub) : null,
+        asOf: data.cbr.asOf || null,
+        source: data.cbr.source || CBR_METALL_URL,
+        sourceType: 'live-file',
+        updatedAt: Date.now(),
+      };
+    }
+
+    return state;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadRates(forceRefresh = false) {
-  const bsdmPromise = loadBsdmRates(forceRefresh);
+  // 1) Главный источник: единый файл data/liveRates.json (обновляется GitHub Actions 2 раза в день: 13:00 и 18:30 Минск)
+  const fileState = await loadLiveRatesFile(forceRefresh);
+  if (fileState && !forceRefresh) {
+    return state;
+  }
+
+  const bsdmPromise = (fileState && bsdmState.sourceType === 'live-file' && !forceRefresh)
+    ? Promise.resolve(bsdmState)
+    : loadBsdmRates(forceRefresh);
 
   const cached = readCache(CACHE_KEY);
   if (!forceRefresh && cached && cached.rates && Date.now() - cached.updatedAt < CONFIG.ratesCacheTtlMs) {
@@ -219,11 +290,11 @@ export async function loadRates(forceRefresh = false) {
     return state;
   }
 
-  const nextRates = { ...CONFIG.fallbackRates };
+  const nextRates = fileState ? { ...fileState.rates } : { ...CONFIG.fallbackRates };
   let gotFx = false;
   let gotGold = false;
 
-  // 1) Валютные курсы (USD -> RUB, EUR, BYN)
+  // 2) Валютные курсы (USD -> RUB, EUR, BYN)
   try {
     const fx = await fetchJsonWithAllOriginsFallback('https://open.er-api.com/v6/latest/USD');
     if (fx && fx.rates) {
@@ -236,7 +307,7 @@ export async function loadRates(forceRefresh = false) {
     // попробуем резервный источник ниже
   }
 
-  // 2) Спот-цена золота XAU/USD
+  // 3) Спот-цена золота XAU/USD
   try {
     const gold = await fetchJsonWithAllOriginsFallback('https://api.gold-api.com/price/XAU');
     if (gold && Number.isFinite(Number(gold.price)) && Number(gold.price) > 1000) {
@@ -247,7 +318,7 @@ export async function loadRates(forceRefresh = false) {
     // попробуем резервный источник ниже
   }
 
-  // 3) Резервный источник для недостающих данных
+  // 4) Резервный источник для недостающих данных
   if (!gotFx || !gotGold) {
     try {
       const backup = await fetchJsonWithAllOriginsFallback(
@@ -266,18 +337,21 @@ export async function loadRates(forceRefresh = false) {
         }
       }
     } catch {
-      // остаёмся на кэше или фолбэке
+      // остаёмся на файле/кэше/фолбэке
     }
   }
 
   if (gotFx || gotGold) {
     state = {
       rates: nextRates,
-      source: gotFx && gotGold ? 'live' : 'partial',
+      source: fileState ? 'live-file' : (gotFx && gotGold ? 'live' : 'partial'),
       updatedAt: Date.now(),
+      updatedAtMinsk: fileState ? fileState.updatedAtMinsk : null,
       isLive: true,
     };
     writeCache(CACHE_KEY, state);
+  } else if (fileState) {
+    state = fileState;
   } else if (cached && cached.rates) {
     state = { ...cached, source: 'cache' };
   } else {
@@ -285,6 +359,7 @@ export async function loadRates(forceRefresh = false) {
       rates: { ...CONFIG.fallbackRates },
       source: 'fallback',
       updatedAt: Date.now(),
+      updatedAtMinsk: null,
       isLive: false,
     };
   }
@@ -299,6 +374,10 @@ export function getRatesState() {
 
 export function getBsdmState() {
   return bsdmState;
+}
+
+export function getCbrState() {
+  return cbrState;
 }
 
 export function convertFromUsd(amountUsd, currency = 'USD') {
@@ -353,10 +432,29 @@ export function getMetalValueForDisplay(specs, currency = 'USD') {
       amountUsd: convertToUsd(amount, 'BYN'),
       formatted: formatMoney(amount, 'BYN'),
       isBsdm: true,
+      isCbr: false,
       label: 'Скупка по металлу',
       subText: `Скупка bsdm.by · ${rateStr} BYN/г (900 проба)`,
-      title: `Прейскурант скупки bsdm.by: 900 проба ${rateStr} BYN/г, в чистоте ${pureStr} BYN/г`,
+      title: `Прейскурант скупки bsdm.by: 900 проба ${rateStr} BYN/г, в чистоте ${pureStr} BYN/г (на ${bsdmState.asOf || '—'})`,
       sourceUrl: BSDM_URL,
+    };
+  }
+  if (currency === 'RUB' && cbrState.goldPerGramRub && cbrState.goldPerGramRub > 0) {
+    const ratePure = cbrState.goldPerGramRub;
+    const pureGr = Number(specs.pureGoldGr) || (Number(specs.pureGoldOz) * 31.1034768);
+    const amount = pureGr * ratePure;
+    const rateStr = ratePure.toFixed(2).replace('.', ',');
+    const pureGrStr = pureGr.toFixed(2).replace('.', ',');
+    return {
+      amount,
+      amountUsd: convertToUsd(amount, 'RUB'),
+      formatted: formatMoney(amount, 'RUB'),
+      isBsdm: false,
+      isCbr: true,
+      label: 'По металлу (ЦБ РФ)',
+      subText: `Учётная цена ЦБ РФ · ${rateStr} ₽/г (чистое золото)`,
+      title: `Учётная цена золота ЦБ РФ: ${rateStr} ₽/г × ${pureGrStr} г чистого золота (на ${cbrState.asOf || '—'})`,
+      sourceUrl: cbrState.source || CBR_METALL_URL,
     };
   }
   const usd = getMetalPriceUsd(specs.pureGoldOz);
@@ -365,6 +463,7 @@ export function getMetalValueForDisplay(specs, currency = 'USD') {
     amountUsd: usd,
     formatted: formatUsd(usd, currency),
     isBsdm: false,
+    isCbr: false,
     label: 'Цена по металлу',
     subText: `${specs.pureGoldOz} oz · спот ${formatGoldSpot(currency)}/oz`,
     title: 'Расчёт по мировому спот-курсу золота (XAU)',
@@ -381,6 +480,15 @@ export function formatGoldTicker(currency = 'USD') {
       value: `${rateStr} BYN`,
       unit: '/г',
       title: `Прейскурант скупки bsdm.by (900 проба; чистое золото: ${pureStr} BYN/г)`,
+    };
+  }
+  if (currency === 'RUB' && cbrState.goldPerGramRub && cbrState.goldPerGramRub > 0) {
+    const rateStr = cbrState.goldPerGramRub.toFixed(2).replace('.', ',');
+    return {
+      label: 'ЦБ РФ Au:',
+      value: `${rateStr} ₽`,
+      unit: '/г',
+      title: `Учётная цена золота ЦБ РФ за 1 г в чистоте (на ${cbrState.asOf || '—'})`,
     };
   }
   return {

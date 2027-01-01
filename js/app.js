@@ -467,6 +467,15 @@ function buildCoinPreviewCardHtml(coin) {
   `;
 }
 
+function formatMetalMultiCurrency(specs) {
+  const usd = getMetalValueForDisplay(specs, 'USD');
+  const byn = getMetalValueForDisplay(specs, 'BYN');
+  const rub = getMetalValueForDisplay(specs, 'RUB');
+  const title = [usd.title, byn.title, rub.title].filter(Boolean).join(' | ');
+  const html = `<strong>${usd.formatted}</strong> · <strong>${byn.formatted}</strong>${byn.isBsdm ? ' <span class="metal-bsdm-note">(bsdm.by)</span>' : ''} · <strong>${rub.formatted}</strong>${rub.isCbr ? ' <span class="metal-bsdm-note">(ЦБ РФ)</span>' : ''}`;
+  return { html, title };
+}
+
 function renderHomePage() {
   destroyChart();
   appState.currentView = 'home';
@@ -487,15 +496,6 @@ function renderHomePage() {
     { id: 'nikolai-5r', label: '5 рублей' },
     { id: 'chervonets', label: 'Червонец' },
   ];
-
-  const formatMetalMultiCurrency = (specs) => {
-    const usd = getMetalValueForDisplay(specs, 'USD');
-    const byn = getMetalValueForDisplay(specs, 'BYN');
-    const rub = getMetalValueForDisplay(specs, 'RUB');
-    const title = [usd.title, byn.title, rub.title].filter(Boolean).join(' | ');
-    const html = `<strong>${usd.formatted}</strong> · <strong>${byn.formatted}</strong>${byn.isBsdm ? ' <span class="metal-bsdm-note">(bsdm.by)</span>' : ''} · <strong>${rub.formatted}</strong>`;
-    return { html, title };
-  };
 
   const renderNominationBlock = (cat) => {
     const coins = getCoinsByCategory(cat.id);
@@ -677,7 +677,7 @@ function renderCategoryPage(categoryId) {
           <div class="category-meta-chips">
             <span class="meta-chip">Проба: <strong>900 (0,9)</strong></span>
             <span class="meta-chip">Чистого золота: <strong>${String(cat.specs.pureGoldGr).replace('.', ',')} г</strong> (${cat.specs.pureGoldOz} oz)</span>
-            <span class="meta-chip" title="${escapeHtml([getMetalValueForDisplay(cat.specs, 'USD').title, getMetalValueForDisplay(cat.specs, 'BYN').title, getMetalValueForDisplay(cat.specs, 'RUB').title].filter(Boolean).join(' | '))}">По металлу сейчас: <strong>${getMetalValueForDisplay(cat.specs, 'USD').formatted}</strong> · <strong>${getMetalValueForDisplay(cat.specs, 'BYN').formatted}</strong>${getMetalValueForDisplay(cat.specs, 'BYN').isBsdm ? ' <span class="metal-bsdm-note">(bsdm.by)</span>' : ''} · <strong>${getMetalValueForDisplay(cat.specs, 'RUB').formatted}</strong></span>
+            <span class="meta-chip" title="${escapeHtml(formatMetalMultiCurrency(cat.specs).title)}">По металлу сейчас: ${formatMetalMultiCurrency(cat.specs).html}</span>
           </div>
         </div>
       </div>
