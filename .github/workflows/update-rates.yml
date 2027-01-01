@@ -1,0 +1,39 @@
+name: Update gold and FX rates
+
+on:
+  schedule:
+    # 13:00 Минск (UTC+3) = 10:00 UTC
+    - cron: '0 10 * * *'
+    # 18:30 Минск (UTC+3) = 15:30 UTC
+    - cron: '30 15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-rates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Fetch latest rates (World, CBR, NBRB, bsdm.by)
+        run: python3 scripts/update_rates.py
+
+      - name: Commit and push if rates changed
+        run: |
+          if git diff --quiet data/liveRates.json data/bsdmRates.json; then
+            echo "No changes in rates."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/liveRates.json data/bsdmRates.json
+          git commit -m "Auto-update gold & FX rates"
+          git push
