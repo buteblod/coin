@@ -1,0 +1,8 @@
+coinId,date,origPrice,origCurrency,commissionPct,condition,grade,grader,auction,lot,url,note
+nikolai-10r-1898-ag,2026-11-18,162000,RUB,0,UNC,MS63,NGC,Мешок,123456789,https://meshok.net/,Пример формата (NGC / PCGS)
+nikolai-10r-1898-ag,2026-11-21,148000,RUB,0,UNC,MS63,ННР,Мешок,223456789,https://meshok.net/,Пример формата (РФ-слаб ННР)
+nikolai-10r-1898-ag,2026-11-25,132000,RUB,0,AU,,,Мешок,323456789,https://meshok.net/,Пример формата (Без слаба / голая)
+nikolai-10r-1899-ag,2026-11-24,118000,RUB,0,XF,XF45,DNC,Мешок,987654321,https://meshok.net/,Пример формата (РФ-слаб DNC)
+nikolai-10r-1899-ag,2026-11-28,125000,RUB,0,AU,AU58,NGS,Мешок,887654321,https://meshok.net/,Пример формата (РФ-слаб NGS)
+chervonets-1980-lmd,2026-12-05,495000,RUB,0,Proof,PF68,PCGS,Мешок,555666777,https://meshok.net/,Пример формата (NGC / PCGS)
+chervonets-1980-lmd,2026-12-09,465000,RUB,0,Proof,PF68,CPRC,Мешок,655666777,https://meshok.net/,Пример формата (РФ-слаб CPRC)

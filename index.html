@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Каталог золотых монет: Николай II и Червонец РСФСР/СССР</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="js/vendor-chart.umd.min.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Мобильный оверлей -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- Левый сайдбар -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <a href="#/" class="brand-link">
+          <span class="brand-text">
+            <strong>Золотые монеты</strong>
+            <small>Николай II и Червонец</small>
+          </span>
+        </a>
+        <button class="sidebar-close" id="sidebarClose" aria-label="Закрыть меню">×</button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="Разделы каталога">
+        <!-- Заполняется из js/app.js -->
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="source-pill" id="sourcePill" title="Текущие источники данных по рынкам">
+          <span class="source-dot"></span>
+          <span id="sourceLabel">Загрузка...</span>
+        </div>
+        <button class="btn-sidebar-update" id="openModalBtnSidebar" type="button">
+          Обновить цены (EU / СНГ)
+        </button>
+      </div>
+    </aside>
+
+    <!-- Основная область -->
+    <div class="main-area">
+      <!-- Верхняя панель -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" id="menuToggle" aria-label="Открыть меню">
+            <span></span><span></span><span></span>
+          </button>
+          <div class="breadcrumbs" id="breadcrumbs"></div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="gold-ticker" id="goldTicker" title="Автоматический спот-курс золота (XAU)">
+            <span class="gold-dot"></span>
+            <span class="gold-label">Au:</span>
+            <strong id="goldSpotValue">—</strong>
+            <span class="gold-unit">/oz</span>
+            <button class="icon-refresh-btn" id="refreshRatesBtn" title="Обновить курсы валют и золота" type="button">↻</button>
+          </div>
+
+          <div class="market-switcher" id="marketSwitcher" role="group" aria-label="Выбор рынка">
+            <button type="button" data-global-market="all" class="active">Все</button>
+            <button type="button" data-global-market="eu">Европа</button>
+            <button type="button" data-global-market="cis">СНГ</button>
+          </div>
+
+          <div class="currency-switcher" id="currencySwitcher" role="group" aria-label="Выбор валюты">
+            <button type="button" data-currency="USD" class="active">$</button>
+            <button type="button" data-currency="RUB">₽</button>
+            <button type="button" data-currency="EUR">€</button>
+            <button type="button" data-currency="BYN">BYN</button>
+          </div>
+
+          <button class="btn-update-prices" id="openModalBtn" type="button">
+            Обновить цены
+          </button>
+        </div>
+      </header>
+
+      <!-- Контент страницы -->
+      <main class="content" id="appContent">
+        <div class="loading-state">Загрузка каталога...</div>
+      </main>
+
+      <footer class="app-footer">
+        <div>
+          Курсы валют и золота загружаются автоматически и кэшируются на 30 минут.
+          <span id="ratesMetaText"></span>
+        </div>
+        <div>
+          Демонстрационная база проходов — вы можете подключить свою Google Таблицу в любой момент.
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Модальное окно обновления цен -->
+  <div class="modal-backdrop" id="updateModal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+      <div class="modal-header">
+        <h2 id="updateModalTitle">Обновление цен (Google Таблицы / CSV)</h2>
+        <button class="modal-close" id="closeModalBtn" aria-label="Закрыть">×</button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button type="button" class="modal-tab active" data-modal-market="eu" role="tab">Европа (Coinstrail)</button>
+        <button type="button" class="modal-tab" data-modal-market="cis" role="tab">СНГ (Мешок · 2026)</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-status" id="modalCurrentSource"></div>
+
+        <section class="modal-section">
+          <h3 id="modalSheetHeading">1. Подключить Google Таблицу по ссылке (CSV)</h3>
+          <p class="modal-hint" id="modalSheetHint">
+            В Google Таблице: <strong>Файл → Поделиться → Опубликовать в интернете</strong> → выберите нужный лист и формат <strong>CSV (.csv)</strong>.
+            Вставьте полученную ссылку ниже — сайт сразу загрузит ваши цены и запомнит её.
+          </p>
+          <div class="input-row">
+            <input type="url" id="sheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv" />
+            <button type="button" class="btn-primary" id="connectSheetBtn">Подключить</button>
+          </div>
+          <p class="modal-hint small" id="modalConfigHint">
+            Чтобы ссылка работала для <strong>всех посетителей</strong> сайта, также вставьте её в <code>euSheetCsvUrl</code> в файле <code>config.js</code>.
+          </p>
+        </section>
+
+        <section class="modal-section">
+          <h3>2. Загрузить локальный файл CSV или JSON</h3>
+          <div class="file-actions">
+            <label class="btn-secondary file-label">
+              Выбрать файл (.csv / .json)
+              <input type="file" id="localFileInput" accept=".csv,.json,text/csv,application/json" hidden />
+            </label>
+            <a id="modalTemplateLink" href="data/template-europe-coinstrail.csv" download="template-europe-coinstrail.csv" class="btn-outline">
+              Скачать шаблон (.csv)
+            </a>
+          </div>
+        </section>
+
+        <div class="modal-feedback" id="modalFeedback" hidden></div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-ghost" id="resetSourceBtn">Сбросить этот рынок</button>
+        <button type="button" class="btn-secondary" id="closeModalBtn2">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
