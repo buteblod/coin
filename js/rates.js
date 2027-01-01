@@ -56,6 +56,15 @@ async function fetchJsonWithTimeout(url, timeoutMs = 5000) {
   return await res.json();
 }
 
+async function fetchJsonWithAllOriginsFallback(url, timeoutMs = 5000) {
+  try {
+    return await fetchJsonWithTimeout(url, timeoutMs);
+  } catch {
+    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+    return await fetchJsonWithTimeout(proxyUrl, 6000);
+  }
+}
+
 function parseBsdmNumber(str) {
   if (!str) return null;
   const cleaned = String(str).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, '').replace(/\s+/g, '').replace(',', '.');
@@ -103,18 +112,48 @@ export async function loadBsdmRates(forceRefresh = false) {
     return bsdmState;
   }
 
+  const isGithubPages = typeof window !== 'undefined'
+    && window.location
+    && window.location.hostname.endsWith('.github.io');
+
   // 1) Cloudflare Pages Function (/api/bsdm) — работает при деплое на Cloudflare Pages
+  if (!isGithubPages) {
+    try {
+      const res = await fetchWithTimeout('/api/bsdm', 3000);
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = await res.json();
+        if (Number.isFinite(data.gold900PerGramByn) && data.gold900PerGramByn > 0) {
+          bsdmState = {
+            gold900PerGramByn: data.gold900PerGramByn,
+            goldPurePerGramByn: data.goldPurePerGramByn || bsdmState.goldPurePerGramByn,
+            asOf: data.asOf || new Date().toISOString().slice(0, 10),
+            source: BSDM_URL,
+            sourceType: 'live-api',
+            updatedAt: Date.now(),
+          };
+          writeCache(BSDM_CACHE_KEY, bsdmState);
+          return bsdmState;
+        }
+      }
+    } catch {
+      // локальный сервер / статический хостинг без /api/bsdm
+    }
+  }
+
+  // 2) Публичный CORS-прокси allorigins.win (/raw, затем /get)
   try {
-    const res = await fetchWithTimeout('/api/bsdm', 3000);
-    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-      const data = await res.json();
-      if (Number.isFinite(data.gold900PerGramByn) && data.gold900PerGramByn > 0) {
+    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(BSDM_URL)}`;
+    const res = await fetchWithTimeout(proxyUrl, 6000);
+    if (res.ok) {
+      const html = await res.text();
+      const parsed = parseBsdmHtml(html);
+      if (parsed.gold900PerGramByn) {
         bsdmState = {
-          gold900PerGramByn: data.gold900PerGramByn,
-          goldPurePerGramByn: data.goldPurePerGramByn || bsdmState.goldPurePerGramByn,
-          asOf: data.asOf || new Date().toISOString().slice(0, 10),
+          gold900PerGramByn: parsed.gold900PerGramByn,
+          goldPurePerGramByn: parsed.goldPurePerGramByn || Math.round((parsed.gold900PerGramByn / 0.9) * 100) / 100,
+          asOf: new Date().toISOString().slice(0, 10),
           source: BSDM_URL,
-          sourceType: 'live-api',
+          sourceType: 'live-proxy',
           updatedAt: Date.now(),
         };
         writeCache(BSDM_CACHE_KEY, bsdmState);
@@ -122,15 +161,14 @@ export async function loadBsdmRates(forceRefresh = false) {
       }
     }
   } catch {
-    // локальный сервер / GitHub Pages без /api/bsdm
+    // пробуем формат /get ниже
   }
 
-  // 2) Публичный CORS-прокси (для работы вне Cloudflare Pages)
   try {
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(BSDM_URL)}`;
-    const res = await fetchWithTimeout(proxyUrl, 3500);
-    if (res.ok) {
-      const html = await res.text();
+    const proxyGetUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(BSDM_URL)}`;
+    const data = await fetchJsonWithTimeout(proxyGetUrl, 6000);
+    const html = data && typeof data.contents === 'string' ? data.contents : '';
+    if (html) {
       const parsed = parseBsdmHtml(html);
       if (parsed.gold900PerGramByn) {
         bsdmState = {
@@ -187,7 +225,7 @@ export async function loadRates(forceRefresh = false) {
 
   // 1) Валютные курсы (USD -> RUB, EUR, BYN)
   try {
-    const fx = await fetchJsonWithTimeout('https://open.er-api.com/v6/latest/USD');
+    const fx = await fetchJsonWithAllOriginsFallback('https://open.er-api.com/v6/latest/USD');
     if (fx && fx.rates) {
       if (Number.isFinite(fx.rates.RUB)) nextRates.RUB = fx.rates.RUB;
       if (Number.isFinite(fx.rates.EUR)) nextRates.EUR = fx.rates.EUR;
@@ -200,7 +238,7 @@ export async function loadRates(forceRefresh = false) {
 
   // 2) Спот-цена золота XAU/USD
   try {
-    const gold = await fetchJsonWithTimeout('https://api.gold-api.com/price/XAU');
+    const gold = await fetchJsonWithAllOriginsFallback('https://api.gold-api.com/price/XAU');
     if (gold && Number.isFinite(Number(gold.price)) && Number(gold.price) > 1000) {
       nextRates.XAU_USD = Number(gold.price);
       gotGold = true;
@@ -212,7 +250,7 @@ export async function loadRates(forceRefresh = false) {
   // 3) Резервный источник для недостающих данных
   if (!gotFx || !gotGold) {
     try {
-      const backup = await fetchJsonWithTimeout(
+      const backup = await fetchJsonWithAllOriginsFallback(
         'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json'
       );
       if (backup && backup.usd) {
