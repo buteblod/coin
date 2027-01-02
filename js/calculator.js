@@ -345,6 +345,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
               <button type="button" class="calc-pill" data-buy-mult="1.05">+5% к лому</button>
               <button type="button" class="calc-pill" data-buy-mult="1.10">+10% к лому</button>
               <button type="button" class="calc-pill" data-buy-mult="1.15">+15% к лому</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.30">+30% к лому</button>
             </div>
           </div>
 
@@ -1098,6 +1099,7 @@ export function renderStickyCoinCalculator(container, options = {}) {
               <button type="button" class="sticky-pill" data-sbuy="1.05">+5%</button>
               <button type="button" class="sticky-pill" data-sbuy="1.10">+10%</button>
               <button type="button" class="sticky-pill" data-sbuy="1.15">+15%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.30">+30%</button>
             </div>
           </div>
 
