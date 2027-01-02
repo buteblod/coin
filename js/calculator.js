@@ -1,5 +1,5 @@
 // Калькулятор закупа и прибыли золотых монет 900 пробы для Беларуси (с автокурсом bsdm.by)
-import { CATEGORIES } from '../data/catalog.js';
+import { CATEGORIES, getCoinsByCategory } from '../data/catalog.js';
 import {
   getBsdmState,
   getRatesState,
@@ -25,9 +25,37 @@ const NIKOLAI_DENOMS = [
   { id: 'nikolai-5r', short: '5 руб.' },
 ];
 
+function formatCoinVariantLabel(coin) {
+  if (!coin) return '';
+  let label = String(coin.year || '');
+  if (coin.mintMark) label += ` (${coin.mintMark})`;
+  const d = (coin.description || '').toLowerCase();
+  if (d.includes('две последние')) label += ' · 2 буквы';
+  else if (d.includes('три последние')) label += ' · 3 буквы';
+  else if (d.includes('180')) label += ' · 180°';
+  else if (d.includes('гладкий гурт')) label += ' · гладкий гурт';
+  if (coin.bitkin && coin.bitkin !== '-') label += ` · ${coin.bitkin}`;
+  else if (coin.mintageProof && coin.mintageProof !== '-') label += ' · PF';
+  return label;
+}
+
+function buildVariantOptionsHtml(catId, selectedCoinId = null) {
+  if (!catId || catId === 'custom') return '';
+  const list = getCoinsByCategory(catId);
+  if (!list.length) return '';
+  const head = list.length > 1
+    ? `<option value="" ${!selectedCoinId ? 'selected' : ''}>Все годы (по номиналу · ${list.length})</option>`
+    : '';
+  return head + list.map((c) => {
+    const isSel = selectedCoinId === c.id || (list.length === 1 && !selectedCoinId);
+    return `<option value="${escapeHtml(c.id)}" ${isSel ? 'selected' : ''}>${escapeHtml(formatCoinVariantLabel(c))}</option>`;
+  }).join('');
+}
+
 const calcState = {
   initialized: false,
   coinId: 'nikolai-10r',
+  selectedVariantId: null,
   customWeightGr: 8.6,
   qty: 1,
   inputCurrency: 'BYN',
@@ -267,9 +295,9 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
               <label for="calcCoinSelect">Монета (900 проба)</label>
               <select id="calcCoinSelect">${coinOptionsHtml}</select>
             </div>
-            <div class="calc-field">
-              <label for="calcQtyInput">Количество (шт.)</label>
-              <input type="number" id="calcQtyInput" min="1" step="1" value="${calcState.qty}">
+            <div class="calc-field" id="calcVariantField" ${calcState.coinId === 'custom' ? 'hidden' : ''}>
+              <label for="calcVariantSelect">Год и разновидность</label>
+              <select id="calcVariantSelect">${buildVariantOptionsHtml(calcState.coinId, calcState.selectedVariantId)}</select>
             </div>
           </div>
 
@@ -294,12 +322,17 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
               </div>
             </div>
             <div class="calc-field">
-              <label for="calcCustomRateInput">
-                Курс лома 900 (BYN/г)
-                <button type="button" class="calc-inline-reset" id="calcResetRateBtn" ${isCustomRate ? '' : 'hidden'}>Сбросить к bsdm.by</button>
-              </label>
-              <input type="number" id="calcCustomRateInput" min="1" step="0.01" value="${rate900.toFixed(2)}" placeholder="${(bsdm.gold900PerGramByn || 316.98).toFixed(2)}">
+              <label for="calcQtyInput">Количество (шт.)</label>
+              <input type="number" id="calcQtyInput" min="1" step="1" value="${calcState.qty}">
             </div>
+          </div>
+
+          <div class="calc-field">
+            <label for="calcCustomRateInput">
+              Курс лома 900 (BYN/г)
+              <button type="button" class="calc-inline-reset" id="calcResetRateBtn" ${isCustomRate ? '' : 'hidden'}>Сбросить к bsdm.by</button>
+            </label>
+            <input type="number" id="calcCustomRateInput" min="1" step="0.01" value="${rate900.toFixed(2)}" placeholder="${(bsdm.gold900PerGramByn || 316.98).toFixed(2)}">
           </div>
 
           <div class="calc-divider"></div>
@@ -370,9 +403,21 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
     </div>
   `;
 
-  function getRecentHints(coinId) {
+  function syncVariantDropdown() {
+    const field = container.querySelector('#calcVariantField');
+    const sel = container.querySelector('#calcVariantSelect');
+    if (!field || !sel) return;
+    if (calcState.coinId === 'custom') {
+      field.hidden = true;
+      return;
+    }
+    field.hidden = false;
+    sel.innerHTML = buildVariantOptionsHtml(calcState.coinId, calcState.selectedVariantId);
+  }
+
+  function getRecentHints(coinId, variantId = null) {
     if (typeof getRecentMarketHints === 'function' && coinId !== 'custom') {
-      return getRecentMarketHints({ catId: coinId, coinId: null });
+      return getRecentMarketHints({ catId: coinId, coinId: variantId || null });
     }
     const mkt = getMarketStats(coinId);
     const br = mkt.cisBreakdown || {};
@@ -434,7 +479,13 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
     const premiumVsScrapPct = scrapCurr > 0 ? (premiumVsScrap / scrapCurr) * 100 : 0;
 
     const deal = computeSimpleDeal({ buy, sell, targetPct });
-    const hints = getRecentHints(coin.id);
+    const hints = getRecentHints(coin.id, calcState.selectedVariantId);
+    const activeVariantObj = calcState.selectedVariantId && coin.id !== 'custom'
+      ? getCoinsByCategory(coin.id).find((c) => c.id === calcState.selectedVariantId)
+      : null;
+    const cardPillLabel = activeVariantObj
+      ? `${coin.short} · ${formatCoinVariantLabel(activeVariantObj)} · 1 шт.`
+      : `${coin.short} · 1 шт.`;
 
     // 4 плитки подсказок средней цены за последнее время (клик → в продажу)
     const hintsEl = container.querySelector('#calcCisSegPills');
@@ -493,7 +544,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
     const outputsEl = container.querySelector('#calcOutputs');
     if (outputsEl) {
       outputsEl.innerHTML = `
-        <h2 class="calc-card-title">Ориентиры по металлу и рынку <span class="calc-card-pill">${escapeHtml(coin.short)} · 1 шт.</span></h2>
+        <h2 class="calc-card-title">Ориентиры по металлу и рынку <span class="calc-card-pill">${escapeHtml(cardPillLabel)}</span></h2>
         <div class="calc-market-grid">
           <div class="calc-mkt-box is-bsdm">
             <span class="calc-mkt-label">Лом 900 (bsdm.by)</span>
@@ -615,10 +666,12 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
           const bVal = Number(tr.dataset.refBuy) || 0;
           const sVal = Number(tr.dataset.refSell) || 0;
           calcState.coinId = cid;
+          calcState.selectedVariantId = null;
           calcState.buyPrice = bVal;
           calcState.sellPrice = sVal;
           const sel = container.querySelector('#calcCoinSelect');
           if (sel) sel.value = cid;
+          syncVariantDropdown();
           const customRow = container.querySelector('#calcCustomWeightRow');
           if (customRow) customRow.hidden = cid !== 'custom';
           const buyEl = container.querySelector('#calcBuyInput');
@@ -633,6 +686,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
 
   function applyPreset(coinId) {
     calcState.coinId = coinId;
+    calcState.selectedVariantId = null;
     const scrap = getScrapInCurrency(getCoinDef(coinId), calcState.inputCurrency);
     calcState.buyPrice = roundInputAmount(scrap * 1.08, calcState.inputCurrency);
     calcState.sellPrice = roundInputAmount(scrap * 1.18, calcState.inputCurrency);
@@ -641,6 +695,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
     const buyEl = container.querySelector('#calcBuyInput');
     const sellEl = container.querySelector('#calcSellInput');
     if (coinSelect) coinSelect.value = coinId;
+    syncVariantDropdown();
     if (customRow) customRow.hidden = coinId !== 'custom';
     if (buyEl) buyEl.value = calcState.buyPrice;
     if (sellEl) sellEl.value = calcState.sellPrice;
@@ -655,6 +710,8 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
     const sellRatio = prevBuy > 0 && calcState.sellPrice > 0 ? calcState.sellPrice / prevBuy : 1.1;
 
     calcState.coinId = coinSelect.value;
+    calcState.selectedVariantId = null;
+    syncVariantDropdown();
     const customRow = container.querySelector('#calcCustomWeightRow');
     if (customRow) customRow.hidden = calcState.coinId !== 'custom';
 
@@ -665,6 +722,11 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
     const sellEl = container.querySelector('#calcSellInput');
     if (buyEl) buyEl.value = calcState.buyPrice;
     if (sellEl) sellEl.value = calcState.sellPrice;
+    updateOutputsAndTable();
+  });
+
+  container.querySelector('#calcVariantSelect')?.addEventListener('change', (e) => {
+    calcState.selectedVariantId = e.target.value || null;
     updateOutputsAndTable();
   });
 
@@ -780,6 +842,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
 // === КОМПАКТНЫЙ ЛИПКИЙ КАЛЬКУЛЯТОР В ПРАВОЙ КОЛОНКЕ НА ВСЕХ СТРАНИЦАХ ===
 const stickyPrefs = {
   selectedCatId: 'nikolai-10r',
+  selectedCoinId: null,
   lastNikolaiCatId: 'nikolai-10r',
   inputCurrency: 'BYN',
   targetPct: 5,
@@ -802,8 +865,13 @@ export function renderStickyCoinCalculator(container, options = {}) {
     onRatesRefreshed = null,
   } = options;
 
-  if (activeCatId && CALC_COINS.some((c) => c.id === activeCatId)) {
+  if (coin && coin.id && coin.categoryId && CALC_COINS.some((c) => c.id === coin.categoryId)) {
+    stickyPrefs.selectedCatId = coin.categoryId;
+    stickyPrefs.selectedCoinId = coin.id;
+    if (coin.categoryId !== 'chervonets') stickyPrefs.lastNikolaiCatId = coin.categoryId;
+  } else if (activeCatId && CALC_COINS.some((c) => c.id === activeCatId)) {
     stickyPrefs.selectedCatId = activeCatId;
+    stickyPrefs.selectedCoinId = null;
     if (activeCatId !== 'chervonets') stickyPrefs.lastNikolaiCatId = activeCatId;
   }
 
@@ -811,11 +879,16 @@ export function renderStickyCoinCalculator(container, options = {}) {
     const selectedId = stickyPrefs.selectedCatId || 'nikolai-10r';
     const isSower = selectedId === 'chervonets';
     const coinDef = CALC_COINS.find((c) => c.id === selectedId) || CALC_COINS[1];
+    const catCoins = getCoinsByCategory(selectedId);
+    const activeCoinObj = stickyPrefs.selectedCoinId
+      ? catCoins.find((c) => c.id === stickyPrefs.selectedCoinId) || null
+      : (catCoins.length === 1 ? catCoins[0] : null);
+    const activeCoinId = activeCoinObj ? activeCoinObj.id : null;
 
-    const matchesPageCoin = Boolean(coin && coin.categoryId === selectedId);
+    const matchesPageCoin = Boolean(coin && activeCoinId && coin.id === activeCoinId);
     const catMkt = typeof getCategoryMarketStats === 'function' ? getCategoryMarketStats(selectedId) : null;
     const effHints = typeof getRecentMarketHints === 'function'
-      ? getRecentMarketHints({ catId: selectedId, coinId: matchesPageCoin ? coin.id : null })
+      ? getRecentMarketHints({ catId: selectedId, coinId: activeCoinId })
       : {
         raw: { avgUsd: (matchesPageCoin && cisBreakdown?.raw?.avgUsd) || catMkt?.cisBreakdown?.raw?.avgUsd || null, count: 0, periodLabel: 'все' },
         ru: { avgUsd: (matchesPageCoin && cisBreakdown?.ru?.avgUsd) || catMkt?.cisBreakdown?.ru?.avgUsd || null, count: 0, periodLabel: 'все' },
@@ -824,7 +897,7 @@ export function renderStickyCoinCalculator(container, options = {}) {
       };
     const effRawAvg = effHints.raw?.avgUsd || null;
     const effCisFallback = matchesPageCoin && cisAvgUsd ? cisAvgUsd : (catMkt?.cisAvgUsd || null);
-    const dealKey = matchesPageCoin ? `coin:${coin.id}` : `cat:${selectedId}`;
+    const dealKey = activeCoinId ? `coin:${activeCoinId}` : `cat:${selectedId}`;
 
     function getDealState() {
       const curr = stickyPrefs.inputCurrency;
@@ -861,6 +934,10 @@ export function renderStickyCoinCalculator(container, options = {}) {
         `<button type="button" class="sticky-denom-btn ${selectedId === d.id ? 'active' : ''}" data-sdenom="${d.id}">${escapeHtml(d.short)}</button>`
       )).join('');
 
+    const subtitleText = activeCoinObj
+      ? `${coinDef.short} · ${formatCoinVariantLabel(activeCoinObj)} · ${fmtNum(coinDef.weightGr, coinDef.weightGr % 1 === 0 ? 1 : 2)} г (900)`
+      : `${coinDef.label} · ${fmtNum(coinDef.weightGr, coinDef.weightGr % 1 === 0 ? 1 : 2)} г (900)`;
+
     container.innerHTML = `
       <div class="sticky-calc-card ${stickyPrefs.mobileOpen ? 'is-open' : ''}">
         <button type="button" class="sticky-mobile-toggle" id="stickyMobileToggle" aria-expanded="${stickyPrefs.mobileOpen ? 'true' : 'false'}">
@@ -872,7 +949,7 @@ export function renderStickyCoinCalculator(container, options = {}) {
           <div class="sticky-calc-head">
             <div>
               <h3 class="sticky-calc-title">Калькулятор закупа (РБ)</h3>
-              <div class="sticky-calc-sub">${escapeHtml(coinDef.label)} · ${fmtNum(coinDef.weightGr, coinDef.weightGr % 1 === 0 ? 1 : 2)} г (900)</div>
+              <div class="sticky-calc-sub">${escapeHtml(subtitleText)}</div>
             </div>
             <div class="sticky-calc-head-actions">
               <button type="button" class="sticky-icon-btn" id="stickyCalcRefreshBtn" title="Обновить курс bsdm.by и валют">↻</button>
@@ -888,6 +965,9 @@ export function renderStickyCoinCalculator(container, options = {}) {
             <div class="sticky-denom-pills ${isSower ? 'is-single' : ''}" role="group" aria-label="Номинал">
               ${denomHtml}
             </div>
+            <select id="stickyCoinVariantSelect" class="sticky-variant-select" aria-label="Год и разновидность">
+              ${buildVariantOptionsHtml(selectedId, activeCoinId)}
+            </select>
           </div>
 
           <div class="sticky-bsdm-strip">
@@ -1027,9 +1107,11 @@ export function renderStickyCoinCalculator(container, options = {}) {
         if (type === 'chervonets') {
           if (stickyPrefs.selectedCatId === 'chervonets') return;
           stickyPrefs.selectedCatId = 'chervonets';
+          stickyPrefs.selectedCoinId = null;
         } else {
           if (stickyPrefs.selectedCatId !== 'chervonets') return;
           stickyPrefs.selectedCatId = stickyPrefs.lastNikolaiCatId || 'nikolai-10r';
+          stickyPrefs.selectedCoinId = null;
         }
         renderWidget();
       });
@@ -1040,9 +1122,15 @@ export function renderStickyCoinCalculator(container, options = {}) {
         const id = btn.dataset.sdenom;
         if (!id || id === stickyPrefs.selectedCatId) return;
         stickyPrefs.selectedCatId = id;
+        stickyPrefs.selectedCoinId = null;
         if (id !== 'chervonets') stickyPrefs.lastNikolaiCatId = id;
         renderWidget();
       });
+    });
+
+    container.querySelector('#stickyCoinVariantSelect')?.addEventListener('change', (e) => {
+      stickyPrefs.selectedCoinId = e.target.value || null;
+      renderWidget();
     });
 
     container.querySelectorAll('[data-scurr]').forEach((btn) => {

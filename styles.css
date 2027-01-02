@@ -3150,6 +3150,24 @@ button, select, input {
   font-weight: 700;
 }
 
+.sticky-variant-select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sticky-variant-select:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
 .coin-page-layout {
   display: flex;
   align-items: flex-start;
