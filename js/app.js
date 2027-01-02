@@ -1117,6 +1117,7 @@ function renderMarketTabBody(coin, specs, euSales, cisSales, market, useEuMarket
           <tr>
             ${showMarketCol ? '<th>Рынок</th>' : ''}
             <th data-sort="date">Дата</th>
+            <th>Фото</th>
             <th data-sort="auction">Аукцион</th>
             <th>Лот</th>
             <th data-sort="grade">Сохранность / Грейд</th>
@@ -1395,7 +1396,7 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
   const tbody = document.getElementById('salesTableBody');
   if (!tbody) return;
   if (combinedFiltered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${showMarketCol ? 7 : 6}" class="empty-state">По выбранным фильтрам продаж не найдено.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${showMarketCol ? 8 : 7}" class="empty-state">По выбранным фильтрам продаж не найдено.</td></tr>`;
     return;
   }
 
@@ -1429,10 +1430,15 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
           ? '<span class="tier-badge t2">Tier 2 EU</span> '
           : '<span class="tier-badge usjp">US/JP</span> '))
       : '';
+    const thumbTitle = [s.auction, s.lot ? `№ ${s.lot}` : '', s.date, gradeLabel].filter(Boolean).join(' · ');
+    const thumbHtml = s.thumb
+      ? `<button type="button" class="lot-thumb-btn" data-thumb="${escapeHtml(s.thumb)}" data-title="${escapeHtml(thumbTitle)}" title="Открыть фото лота"><img src="${escapeHtml(s.thumb)}" alt="Фото лота" loading="lazy" decoding="async" /></button>`
+      : `<span class="lot-thumb-empty">—</span>`;
     return `
       <tr>
         ${showMarketCol ? `<td class="col-market">${marketTag}</td>` : ''}
         <td class="col-date">${escapeHtml(s.date)}</td>
+        <td class="col-thumb">${thumbHtml}</td>
         <td class="col-auction">${tierBadgeHtml}${escapeHtml(s.auction)}</td>
         <td class="col-lot">${lotHtml}</td>
         <td class="col-grade"><span class="grade-pill ${graderCls}">${escapeHtml(gradeLabel)}</span></td>
@@ -1676,6 +1682,48 @@ function bindGlobalEvents() {
   });
 
   window.addEventListener('hashchange', route);
+
+  // Лайтбокс для увеличенного фото лота
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.lot-thumb-btn');
+    if (btn) {
+      e.preventDefault();
+      const src = btn.dataset.thumb;
+      const title = btn.dataset.title || 'Фото лота';
+      if (!src) return;
+      let overlay = document.getElementById('lotLightbox');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'lotLightbox';
+        overlay.className = 'lightbox-overlay';
+        overlay.innerHTML = `
+          <div class="lightbox-dialog" role="dialog" aria-modal="true">
+            <div class="lightbox-header">
+              <span class="lightbox-title" id="lotLightboxTitle"></span>
+              <button type="button" class="lightbox-close" aria-label="Закрыть">&times;</button>
+            </div>
+            <img class="lightbox-img" id="lotLightboxImg" src="" alt="Фото лота" />
+          </div>
+        `;
+        document.body.appendChild(overlay);
+      }
+      document.getElementById('lotLightboxTitle').textContent = title;
+      document.getElementById('lotLightboxImg').src = src;
+      overlay.classList.add('open');
+      return;
+    }
+    if (e.target.id === 'lotLightbox' || e.target.closest('.lightbox-close')) {
+      const overlay = document.getElementById('lotLightbox');
+      if (overlay) overlay.classList.remove('open');
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const overlay = document.getElementById('lotLightbox');
+      if (overlay) overlay.classList.remove('open');
+    }
+  });
 }
 
 async function init() {

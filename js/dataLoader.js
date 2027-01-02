@@ -131,6 +131,7 @@ export function normalizeSaleRecord(raw, market = 'eu') {
   const grader = String(raw.grader || '').trim();
   const tier = String(raw.tier || '').trim();
   const region = String(raw.region || '').trim();
+  const thumb = String(raw.thumb || '').trim();
   return {
     market: m,
     coinId,
@@ -150,6 +151,7 @@ export function normalizeSaleRecord(raw, market = 'eu') {
     note: String(raw.note || '').trim(),
     ...(tier ? { tier } : {}),
     ...(region ? { region } : {}),
+    ...(thumb ? { thumb } : {}),
   };
 }
 
