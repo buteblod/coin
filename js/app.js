@@ -234,6 +234,103 @@ function getCategoryMarketStats(catId) {
   };
 }
 
+function computeRecentStats(salesList, windowDays = 90) {
+  const priced = (salesList || []).filter((s) => {
+    const val = getEffectiveUsd(s, true);
+    return typeof val === 'number' && val > 0;
+  });
+  if (!priced.length) {
+    return { avgUsd: null, count: 0, periodLabel: '', latestDate: null };
+  }
+
+  const dates = priced
+    .map((s) => String(s.date || '').slice(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  const latestDate = dates.length ? dates[dates.length - 1] : null;
+
+  const filterByDays = (days) => {
+    if (!latestDate) return priced;
+    const baseMs = Date.parse(`${latestDate}T12:00:00Z`);
+    if (!Number.isFinite(baseMs)) return priced;
+    const cutoffIso = new Date(baseMs - days * 86400000).toISOString().slice(0, 10);
+    return priced.filter((s) => {
+      const d = String(s.date || '').slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= cutoffIso;
+    });
+  };
+
+  let subset = filterByDays(windowDays);
+  let periodLabel = '3 мес.';
+  if (subset.length < 3 && priced.length > subset.length) {
+    const wider = filterByDays(180);
+    if (wider.length >= 3 || wider.length > subset.length) {
+      subset = wider;
+      periodLabel = '6 мес.';
+    }
+  }
+  if (subset.length < 3 && priced.length > subset.length) {
+    subset = priced;
+    periodLabel = 'все';
+  }
+  if (!subset.length) {
+    subset = priced;
+    periodLabel = 'все';
+  }
+
+  const vals = subset.map((s) => getEffectiveUsd(s, true)).sort((a, b) => a - b);
+  let avgUsd = null;
+  if (vals.length >= 5) {
+    const trim = Math.floor(vals.length * 0.1);
+    const trimmed = vals.slice(trim, vals.length - trim);
+    const used = trimmed.length ? trimmed : vals;
+    avgUsd = used.reduce((a, b) => a + b, 0) / used.length;
+  } else if (vals.length > 0) {
+    avgUsd = vals.reduce((a, b) => a + b, 0) / vals.length;
+  }
+
+  return { avgUsd, count: subset.length, periodLabel, latestDate };
+}
+
+function getRecentMarketHints({ catId, coinId = null } = {}) {
+  const catCoins = catId ? getCoinsByCategory(catId) : [];
+  const catCis = [];
+  const catEu = [];
+  catCoins.forEach((c) => {
+    (appState.cisSalesByCoin.get(c.id) || []).forEach((s) => catCis.push(s));
+    (appState.euSalesByCoin.get(c.id) || []).forEach((s) => catEu.push(s));
+  });
+
+  const groupCis = (list) => ({
+    raw: list.filter((s) => (s.slabGroup || classifySlabGroup(s.grader)) === 'raw'),
+    ru: list.filter((s) => (s.slabGroup || classifySlabGroup(s.grader)) === 'ru'),
+    intl: list.filter((s) => (s.slabGroup || classifySlabGroup(s.grader)) === 'intl'),
+  });
+
+  const catGroups = groupCis(catCis);
+  const coinCis = coinId ? (appState.cisSalesByCoin.get(coinId) || []) : null;
+  const coinEu = coinId ? (appState.euSalesByCoin.get(coinId) || []) : null;
+  const coinGroups = coinCis ? groupCis(coinCis) : null;
+
+  const resolveVariant = (coinList, catList) => {
+    if (coinList && coinList.length > 0) {
+      const coinStats = computeRecentStats(coinList, 90);
+      if (coinStats.count > 0 && coinStats.avgUsd) {
+        return { ...coinStats, isCategoryFallback: false };
+      }
+    }
+    const catStats = computeRecentStats(catList, 90);
+    return { ...catStats, isCategoryFallback: Boolean(coinId && catStats.count > 0) };
+  };
+
+  return {
+    raw: resolveVariant(coinGroups?.raw, catGroups.raw),
+    ru: resolveVariant(coinGroups?.ru, catGroups.ru),
+    intl: resolveVariant(coinGroups?.intl, catGroups.intl),
+    eu: resolveVariant(coinEu, catEu),
+  };
+}
+
 function getCisCoinStats(coinId, includeCommission = true) {
   const coinSales = appState.cisSalesByCoin.get(coinId) || [];
   const priced = coinSales.filter((s) => typeof s.priceUsd === 'number' && s.priceUsd > 0);
@@ -566,6 +663,7 @@ function renderGlobalStickyCalculator({ activeCatId = null, coin = null, cisAvgU
     euAvgUsd,
     cisBreakdown,
     getCategoryMarketStats,
+    getRecentMarketHints,
     onRatesRefreshed: () => {
       renderTopbarMeta();
       route();
@@ -1549,6 +1647,7 @@ function renderCalculatorView() {
   if (mainEl) {
     renderCalculatorPage(mainEl, {
       getCategoryMarketStats,
+      getRecentMarketHints,
       onRatesRefreshed: () => {
         renderTopbarMeta();
         renderCalculatorView();

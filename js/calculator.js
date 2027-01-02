@@ -25,12 +25,6 @@ const NIKOLAI_DENOMS = [
   { id: 'nikolai-5r', short: '5 руб.' },
 ];
 
-const CIS_SEGMENTS = [
-  { key: 'raw', label: 'Голая' },
-  { key: 'ru', label: 'РФ-слаб' },
-  { key: 'intl', label: 'NGC/PCGS' },
-];
-
 const calcState = {
   initialized: false,
   coinId: 'nikolai-10r',
@@ -172,7 +166,41 @@ function ensureInitialized() {
   calcState.initialized = true;
 }
 
-export function renderCalculatorPage(container, { getCategoryMarketStats, onRatesRefreshed } = {}) {
+const HINT_VARIANTS = [
+  { key: 'raw', label: 'Голая (СНГ)', cls: '' },
+  { key: 'ru', label: 'РФ-слаб (СНГ)', cls: '' },
+  { key: 'intl', label: 'NGC / PCGS', cls: '' },
+  { key: 'eu', label: 'Европа (EU)', cls: 'is-eu' },
+];
+
+function buildHintTilesHtml(hints, curr, currentSell = 0) {
+  return HINT_VARIANTS.map((v) => {
+    const d = hints?.[v.key];
+    if (!d || !d.avgUsd || d.avgUsd <= 0) {
+      return `
+        <button type="button" class="sticky-hint-tile ${v.cls} is-empty" disabled>
+          <span class="sticky-hint-label">${escapeHtml(v.label)}</span>
+          <span class="sticky-hint-price">—</span>
+          <span class="sticky-hint-meta">нет проходов</span>
+        </button>
+      `;
+    }
+    const val = roundInputAmount(convertFromUsd(d.avgUsd, curr), curr);
+    const isActive = currentSell > 0 && Math.abs(currentSell - val) <= Math.max(1, val * 0.005);
+    const metaParts = [`${d.count} пр.`];
+    if (d.periodLabel) metaParts.push(d.periodLabel);
+    if (d.isCategoryFallback) metaParts.push('по ном.');
+    return `
+      <button type="button" class="sticky-hint-tile ${v.cls} ${isActive ? 'active' : ''}" data-hint-val="${val}" data-hint-key="${v.key}" title="Подставить в продажу: ${formatMoney(val, curr)} (${metaParts.join(' · ')})">
+        <span class="sticky-hint-label">${escapeHtml(v.label)}</span>
+        <span class="sticky-hint-price">${formatMoney(val, curr)}</span>
+        <span class="sticky-hint-meta">${escapeHtml(metaParts.join(' · '))}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+export function renderCalculatorPage(container, { getCategoryMarketStats, getRecentMarketHints, onRatesRefreshed } = {}) {
   ensureInitialized();
 
   const bsdm = getBsdmState();
@@ -295,7 +323,13 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
               <button type="button" class="calc-pill" data-sell-mult="1.10">+10%</button>
               <button type="button" class="calc-pill" data-sell-mult="1.15">+15%</button>
             </div>
-            <div class="calc-quick-pills" id="calcCisSegPills"></div>
+            <div class="sticky-hints-wrap" id="calcHintsWrap">
+              <div class="sticky-hints-head">
+                <span>Средние цены (последнее время)</span>
+                <span>клик → в продажу</span>
+              </div>
+              <div class="calc-hints-grid" id="calcCisSegPills"></div>
+            </div>
           </div>
 
           <div class="calc-divider"></div>
@@ -335,6 +369,20 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
       </section>
     </div>
   `;
+
+  function getRecentHints(coinId) {
+    if (typeof getRecentMarketHints === 'function' && coinId !== 'custom') {
+      return getRecentMarketHints({ catId: coinId, coinId: null });
+    }
+    const mkt = getMarketStats(coinId);
+    const br = mkt.cisBreakdown || {};
+    return {
+      raw: { avgUsd: br.raw?.avgUsd || null, count: br.raw?.count || 0, periodLabel: 'все' },
+      ru: { avgUsd: br.ru?.avgUsd || null, count: br.ru?.count || 0, periodLabel: 'все' },
+      intl: { avgUsd: br.intl?.avgUsd || null, count: br.intl?.count || 0, periodLabel: 'все' },
+      eu: { avgUsd: mkt.euAvgUsd || null, count: mkt.euCount || 0, periodLabel: 'все' },
+    };
+  }
 
   function getMarketStats(coinId) {
     if (typeof getCategoryMarketStats !== 'function' || coinId === 'custom') {
@@ -386,23 +434,15 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
     const premiumVsScrapPct = scrapCurr > 0 ? (premiumVsScrap / scrapCurr) * 100 : 0;
 
     const deal = computeSimpleDeal({ buy, sell, targetPct });
-    const mkt = getMarketStats(coin.id);
-    const br = mkt.cisBreakdown || { raw: {}, ru: {}, intl: {} };
+    const hints = getRecentHints(coin.id);
 
-    // Кнопки 3 сегментов СНГ для цены продажи
-    const cisPillsEl = container.querySelector('#calcCisSegPills');
-    if (cisPillsEl) {
-      const segButtons = CIS_SEGMENTS.map((seg) => {
-        const d = br[seg.key];
-        if (!d || !d.avgUsd || d.avgUsd <= 0) return '';
-        const val = roundInputAmount(convertFromUsd(d.avgUsd, curr), curr);
-        return `<button type="button" class="calc-pill calc-pill-cis" data-cis-val="${val}" title="Средняя цена СНГ 2026 (${seg.label}): ${formatMoney(val, curr)}">${escapeHtml(seg.label)}: ${formatMoney(val, curr)}</button>`;
-      }).filter(Boolean).join('');
-      cisPillsEl.innerHTML = segButtons;
-      cisPillsEl.hidden = !segButtons;
-      cisPillsEl.querySelectorAll('[data-cis-val]').forEach((btn) => {
+    // 4 плитки подсказок средней цены за последнее время (клик → в продажу)
+    const hintsEl = container.querySelector('#calcCisSegPills');
+    if (hintsEl) {
+      hintsEl.innerHTML = buildHintTilesHtml(hints, curr, sell);
+      hintsEl.querySelectorAll('[data-hint-val]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const val = parseFloat(btn.dataset.cisVal);
+          const val = parseFloat(btn.dataset.hintVal);
           if (Number.isFinite(val) && val > 0) {
             calcState.sellPrice = val;
             const sellEl = container.querySelector('#calcSellInput');
@@ -447,7 +487,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
       </div>
     ` : '';
 
-    const rawAvgCurr = br.raw?.avgUsd ? convertFromUsd(br.raw.avgUsd, curr) : null;
+    const rawAvgCurr = hints.raw?.avgUsd ? convertFromUsd(hints.raw.avgUsd, curr) : null;
     const diffToRaw = rawAvgCurr ? rawAvgCurr - buy : null;
 
     const outputsEl = container.querySelector('#calcOutputs');
@@ -466,14 +506,14 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
             <span class="calc-mkt-sub">${fmtCurrPair(spotUsd, 'USD', 'BYN')} · скупка ${scrapSpreadPct >= 0 ? '+' : ''}${fmtNum(scrapSpreadPct, 1)}%</span>
           </div>
           <div class="calc-mkt-box">
-            <span class="calc-mkt-label">СНГ: Голая / РФ-слаб</span>
-            <strong class="calc-mkt-val">${br.raw?.avgUsd ? formatMoney(convertFromUsd(br.raw.avgUsd, curr), curr) : '—'}</strong>
-            <span class="calc-mkt-sub">РФ-слаб: ${br.ru?.avgUsd ? formatMoney(convertFromUsd(br.ru.avgUsd, curr), curr) : '—'}</span>
+            <span class="calc-mkt-label">Голая / РФ-слаб (${escapeHtml(hints.raw?.periodLabel || '3 мес.')})</span>
+            <strong class="calc-mkt-val">${hints.raw?.avgUsd ? formatMoney(convertFromUsd(hints.raw.avgUsd, curr), curr) : '—'}</strong>
+            <span class="calc-mkt-sub">РФ-слаб: ${hints.ru?.avgUsd ? `${formatMoney(convertFromUsd(hints.ru.avgUsd, curr), curr)} (${hints.ru.count} пр.)` : '—'}</span>
           </div>
           <div class="calc-mkt-box">
-            <span class="calc-mkt-label">СНГ: NGC/PCGS · EU</span>
-            <strong class="calc-mkt-val">${br.intl?.avgUsd ? formatMoney(convertFromUsd(br.intl.avgUsd, curr), curr) : '—'}</strong>
-            <span class="calc-mkt-sub">EU: ${mkt.euAvgUsd ? formatMoney(convertFromUsd(mkt.euAvgUsd, curr), curr) : '—'}</span>
+            <span class="calc-mkt-label">NGC/PCGS · Европа (${escapeHtml(hints.eu?.periodLabel || '3 мес.')})</span>
+            <strong class="calc-mkt-val">${hints.intl?.avgUsd ? formatMoney(convertFromUsd(hints.intl.avgUsd, curr), curr) : '—'}</strong>
+            <span class="calc-mkt-sub">EU: ${hints.eu?.avgUsd ? `${formatMoney(convertFromUsd(hints.eu.avgUsd, curr), curr)} (${hints.eu.count} пр.)` : '—'}</span>
           </div>
         </div>
 
@@ -540,8 +580,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
         const sByn = c.weightGr * rate900Now;
         const bCurr = roundInputAmount(getScrapInCurrency(c, curr) * (1 + usedPremiumPct / 100), curr);
         const rowDeal = computeSimpleDeal({ buy: bCurr, sell: bCurr, targetPct });
-        const cm = getMarketStats(c.id);
-        const cbr = cm.cisBreakdown || { raw: {}, ru: {}, intl: {} };
+        const ch = getRecentHints(c.id);
         const isActive = calcState.coinId === c.id;
         return `
           <tr class="calc-ref-row ${isActive ? 'active' : ''}" data-ref-coin="${c.id}" data-ref-buy="${bCurr}" data-ref-sell="${roundInputAmount(rowDeal.targetSell, curr)}">
@@ -560,11 +599,11 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
               <div class="calc-ref-tiny">${fmtCurrPair(rowDeal.targetSell, curr, curr === 'BYN' ? 'USD' : 'BYN')}</div>
             </td>
             <td>
-              ${cbr.raw?.avgUsd ? `<strong>${formatMoney(convertFromUsd(cbr.raw.avgUsd, curr), curr)}</strong><div class="calc-ref-tiny">${cbr.raw.count} прод.</div>` : '<span class="muted">—</span>'}
+              ${ch.raw?.avgUsd ? `<strong>${formatMoney(convertFromUsd(ch.raw.avgUsd, curr), curr)}</strong><div class="calc-ref-tiny">${ch.raw.count} пр. · ${escapeHtml(ch.raw.periodLabel || '3 мес.')}</div>` : '<span class="muted">—</span>'}
             </td>
             <td>
-              <div class="calc-ref-tiny">РФ: <strong>${cbr.ru?.avgUsd ? formatMoney(convertFromUsd(cbr.ru.avgUsd, curr), curr) : '—'}</strong></div>
-              <div class="calc-ref-tiny">NGC: <strong>${cbr.intl?.avgUsd ? formatMoney(convertFromUsd(cbr.intl.avgUsd, curr), curr) : '—'}</strong></div>
+              <div class="calc-ref-tiny">РФ: <strong>${ch.ru?.avgUsd ? formatMoney(convertFromUsd(ch.ru.avgUsd, curr), curr) : '—'}</strong> · NGC: <strong>${ch.intl?.avgUsd ? formatMoney(convertFromUsd(ch.intl.avgUsd, curr), curr) : '—'}</strong></div>
+              <div class="calc-ref-tiny">EU: <strong>${ch.eu?.avgUsd ? formatMoney(convertFromUsd(ch.eu.avgUsd, curr), curr) : '—'}</strong>${ch.eu?.count ? ` (${ch.eu.count} пр.)` : ''}</div>
             </td>
           </tr>
         `;
@@ -759,6 +798,7 @@ export function renderStickyCoinCalculator(container, options = {}) {
     euAvgUsd = null,
     cisBreakdown = null,
     getCategoryMarketStats = null,
+    getRecentMarketHints = null,
     onRatesRefreshed = null,
   } = options;
 
@@ -774,9 +814,15 @@ export function renderStickyCoinCalculator(container, options = {}) {
 
     const matchesPageCoin = Boolean(coin && coin.categoryId === selectedId);
     const catMkt = typeof getCategoryMarketStats === 'function' ? getCategoryMarketStats(selectedId) : null;
-    const effCisBreakdown = matchesPageCoin && cisBreakdown ? cisBreakdown : (catMkt?.cisBreakdown || { raw: {}, ru: {}, intl: {} });
-    const effEuAvg = matchesPageCoin && euAvgUsd ? euAvgUsd : (catMkt?.euAvgUsd || null);
-    const effRawAvg = effCisBreakdown.raw?.avgUsd || null;
+    const effHints = typeof getRecentMarketHints === 'function'
+      ? getRecentMarketHints({ catId: selectedId, coinId: matchesPageCoin ? coin.id : null })
+      : {
+        raw: { avgUsd: (matchesPageCoin && cisBreakdown?.raw?.avgUsd) || catMkt?.cisBreakdown?.raw?.avgUsd || null, count: 0, periodLabel: 'все' },
+        ru: { avgUsd: (matchesPageCoin && cisBreakdown?.ru?.avgUsd) || catMkt?.cisBreakdown?.ru?.avgUsd || null, count: 0, periodLabel: 'все' },
+        intl: { avgUsd: (matchesPageCoin && cisBreakdown?.intl?.avgUsd) || catMkt?.cisBreakdown?.intl?.avgUsd || null, count: 0, periodLabel: 'все' },
+        eu: { avgUsd: (matchesPageCoin && euAvgUsd) || catMkt?.euAvgUsd || null, count: 0, periodLabel: 'все' },
+      };
+    const effRawAvg = effHints.raw?.avgUsd || null;
     const effCisFallback = matchesPageCoin && cisAvgUsd ? cisAvgUsd : (catMkt?.cisAvgUsd || null);
     const dealKey = matchesPageCoin ? `coin:${coin.id}` : `cat:${selectedId}`;
 
@@ -814,13 +860,6 @@ export function renderStickyCoinCalculator(container, options = {}) {
       : NIKOLAI_DENOMS.map((d) => (
         `<button type="button" class="sticky-denom-btn ${selectedId === d.id ? 'active' : ''}" data-sdenom="${d.id}">${escapeHtml(d.short)}</button>`
       )).join('');
-
-    const cisSegButtonsHtml = CIS_SEGMENTS.map((seg) => {
-      const d = effCisBreakdown[seg.key];
-      if (!d || !d.avgUsd || d.avgUsd <= 0) return '';
-      const val = roundInputAmount(convertFromUsd(d.avgUsd, stickyPrefs.inputCurrency), stickyPrefs.inputCurrency);
-      return `<button type="button" class="sticky-pill sticky-pill-cis" data-scis-val="${val}" title="Средняя СНГ (${seg.label}): ${formatMoney(val, stickyPrefs.inputCurrency)}">${escapeHtml(seg.label)}</button>`;
-    }).filter(Boolean).join('');
 
     container.innerHTML = `
       <div class="sticky-calc-card ${stickyPrefs.mobileOpen ? 'is-open' : ''}">
@@ -893,7 +932,13 @@ export function renderStickyCoinCalculator(container, options = {}) {
               <button type="button" class="sticky-pill" data-ssell="1.10">+10%</button>
               <button type="button" class="sticky-pill" data-ssell="1.15">+15%</button>
             </div>
-            ${cisSegButtonsHtml ? `<div class="sticky-pills sticky-pills-cis">${cisSegButtonsHtml}</div>` : ''}
+            <div class="sticky-hints-wrap">
+              <div class="sticky-hints-head">
+                <span>Средние цены (недавние)</span>
+                <span>клик → в продажу</span>
+              </div>
+              <div class="sticky-hints-grid" id="stickyHintsGrid"></div>
+            </div>
           </div>
 
           <div id="stickyCalcOut"></div>
@@ -924,11 +969,21 @@ export function renderStickyCoinCalculator(container, options = {}) {
         return fmtSignedMoney(v, c);
       }).join(' · ');
 
-      const segNotes = [];
-      if (effCisBreakdown.raw?.avgUsd) segNotes.push(`Голая: ${formatMoney(convertFromUsd(effCisBreakdown.raw.avgUsd, curr), curr)}`);
-      if (effCisBreakdown.ru?.avgUsd) segNotes.push(`РФ: ${formatMoney(convertFromUsd(effCisBreakdown.ru.avgUsd, curr), curr)}`);
-      if (effCisBreakdown.intl?.avgUsd) segNotes.push(`NGC: ${formatMoney(convertFromUsd(effCisBreakdown.intl.avgUsd, curr), curr)}`);
-      if (!segNotes.length && effEuAvg) segNotes.push(`EU: ${formatMoney(convertFromUsd(effEuAvg, curr), curr)}`);
+      const hintsGridEl = container.querySelector('#stickyHintsGrid');
+      if (hintsGridEl) {
+        hintsGridEl.innerHTML = buildHintTilesHtml(effHints, curr, sell);
+        hintsGridEl.querySelectorAll('[data-hint-val]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const val = parseFloat(btn.dataset.hintVal);
+            if (Number.isFinite(val) && val > 0) {
+              dealState.sellPrice = val;
+              const el = container.querySelector('#stickySellInput');
+              if (el) el.value = val;
+              updateStickyOut();
+            }
+          });
+        });
+      }
 
       const outEl = container.querySelector('#stickyCalcOut');
       if (!outEl) return;
@@ -953,8 +1008,6 @@ export function renderStickyCoinCalculator(container, options = {}) {
             <strong>${formatMoney(deal.maxBuy, curr)}</strong>
           </div>
         </div>
-
-        ${segNotes.length ? `<div class="sticky-mkt-note">${segNotes.join(' · ')}</div>` : ''}
       `;
     }
 
@@ -1008,15 +1061,6 @@ export function renderStickyCoinCalculator(container, options = {}) {
         const sellEl = container.querySelector('#stickySellInput');
         if (buyEl) buyEl.value = dealState.buyPrice;
         if (sellEl) sellEl.value = dealState.sellPrice;
-        // Обновляем data-scis-val под новую валюту
-        container.querySelectorAll('[data-scis-val]').forEach((b, idx) => {
-          const segKey = CIS_SEGMENTS.filter((s) => effCisBreakdown[s.key]?.avgUsd > 0)[idx]?.key;
-          if (segKey && effCisBreakdown[segKey]?.avgUsd) {
-            const v = roundInputAmount(convertFromUsd(effCisBreakdown[segKey].avgUsd, next), next);
-            b.dataset.scisVal = String(v);
-            b.title = `Средняя СНГ (${CIS_SEGMENTS.find((s) => s.key === segKey).label}): ${formatMoney(v, next)}`;
-          }
-        });
         updateStickyOut();
       });
     });
@@ -1054,18 +1098,6 @@ export function renderStickyCoinCalculator(container, options = {}) {
         const el = container.querySelector('#stickySellInput');
         if (el) el.value = dealState.sellPrice;
         updateStickyOut();
-      });
-    });
-
-    container.querySelectorAll('[data-scis-val]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const val = parseFloat(btn.dataset.scisVal);
-        if (Number.isFinite(val) && val > 0) {
-          dealState.sellPrice = val;
-          const el = container.querySelector('#stickySellInput');
-          if (el) el.value = val;
-          updateStickyOut();
-        }
       });
     });
 

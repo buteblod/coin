@@ -3559,6 +3559,112 @@ button, select, input {
   text-align: center;
 }
 
+/* === ПОДСКАЗКИ СРЕДНЕЙ ЦЕНЫ ЗА ПОСЛЕДНЕЕ ВРЕМЯ (4 ВАРИАНТА) === */
+.sticky-hints-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.sticky-hints-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.sticky-hints-head span:last-child {
+  font-weight: 500;
+  text-transform: none;
+  color: #8a94a8;
+}
+
+.sticky-hints-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.sticky-hint-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #f8faff;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.sticky-hint-tile:hover:not(:disabled) {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+}
+
+.sticky-hint-tile.active {
+  background: #fdf6e3;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(201, 151, 31, 0.25);
+}
+
+.sticky-hint-tile.is-eu {
+  background: #f4f7ff;
+  border-color: #dbe4fb;
+}
+
+.sticky-hint-tile.is-eu:hover:not(:disabled) {
+  background: #e9f0ff;
+  border-color: #93b4f5;
+}
+
+.sticky-hint-tile.is-empty {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sticky-hint-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #4b5565;
+  line-height: 1.2;
+}
+
+.sticky-hint-price {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--navy);
+  line-height: 1.2;
+}
+
+.sticky-hint-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.calc-hints-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.calc-hints-grid .sticky-hint-tile {
+  padding: 8px 10px;
+}
+
+.calc-hints-grid .sticky-hint-price {
+  font-size: 14px;
+}
+
 @media (max-width: 1280px) {
   .content-shell {
     flex-direction: column;
