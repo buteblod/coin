@@ -74,6 +74,14 @@ QUERIES = [
     "10 rubel 1980",
     "10 rubel 1981",
     "10 rubel 1982",
+    # Nikolai II 10 roubles 1898-1911
+    *[f"10 roubles {y}" for y in (1898, 1899, 1900, 1901, 1902, 1903, 1904, 1906, 1909, 1910, 1911)],
+    *[f"10 rubles {y}" for y in (1898, 1899, 1900, 1901, 1902, 1903, 1904, 1906, 1909, 1910, 1911)],
+    *[f"10 rubel {y}" for y in (1898, 1899, 1900, 1901, 1902, 1903, 1904, 1906, 1909, 1910, 1911)],
+    # Nikolai II 5 roubles 1897-1911
+    *[f"5 roubles {y}" for y in (1897, 1898, 1899, 1900, 1901, 1902, 1903, 1904, 1906, 1907, 1909, 1910, 1911)],
+    *[f"5 rubles {y}" for y in (1897, 1898, 1899, 1900, 1901, 1902, 1903, 1904, 1906, 1907, 1909, 1910, 1911)],
+    *[f"5 rubel {y}" for y in (1897, 1898, 1899, 1900, 1901, 1902, 1903, 1904, 1906, 1907, 1909, 1910, 1911)],
 ]
 
 BLACKLIST_PATTERNS = [
@@ -297,35 +305,118 @@ def detect_coin_id(text):
     # Chervonets / 10 Roubles 1923, 1975-1982
     is_cherv = bool(re.search(
         r"chervon|tscherwon|tchervon|sower|sämann|semeur|siewca|"
-        r"(?:\b10\s*(?:roubles?|rubles?|rubel|rubli)\b.*\b(?:1923|197[5-9]|198[0-2])\b)|"
-        r"(?:\b(?:1923|197[5-9]|198[0-2])\b.*\b10\s*(?:roubles?|rubles?|rubel|rubli)\b)",
+        r"(?:(?<![\d.,])10\s*(?:roubles?|rubles?|rubel|rubli)\b.*\b(?:1923|197[5-9]|198[0-2])\b)|"
+        r"(?:\b(?:1923|197[5-9]|198[0-2])\b.*(?<![\d.,])10\s*(?:roubles?|rubles?|rubel|rubli)\b)",
         low,
     ))
-    if not is_cherv:
-        return None
-    # Reject 1925 gold / silver / non-gold items
-    m_yr = re.search(r"\b(1923|197[5-9]|198[0-2])\b", low)
-    if not m_yr:
-        return None
-    yr = m_yr.group(1)
-    if yr == "1923":
-        return "chervonets-1923-pl"
-    if yr == "1975":
-        return "chervonets-1975"
-    if yr == "1976":
-        return "chervonets-1976"
-    if yr == "1978":
-        return "chervonets-1978-mmd"
-    if yr == "1979":
-        return "chervonets-1979-mmd"
+    if is_cherv:
+        m_yr = re.search(r"\b(1923|197[5-9]|198[0-2])\b", low)
+        if not m_yr:
+            return None
+        yr = m_yr.group(1)
+        if yr == "1923":
+            return "chervonets-1923-pl"
+        if yr == "1975":
+            return "chervonets-1975"
+        if yr == "1976":
+            return "chervonets-1976"
+        if yr == "1978":
+            return "chervonets-1978-mmd"
+        if yr == "1979":
+            return "chervonets-1979-mmd"
 
-    has_lmd = bool(re.search(r"\blmd\b|лмд|leningrad", low))
-    has_mmd = bool(re.search(r"\bmmd\b|ммд|moscow|moskau|moscou", low))
-    if has_lmd and not has_mmd:
-        return f"chervonets-{yr}-lmd"
-    if has_mmd and not has_lmd:
-        return f"chervonets-{yr}-mmd"
-    return f"UNATTR:chervonets-{yr}"
+        has_lmd = bool(re.search(r"\blmd\b|лмд|leningrad", low))
+        has_mmd = bool(re.search(r"\bmmd\b|ммд|moscow|moskau|moscou", low))
+        if has_lmd and not has_mmd:
+            return f"chervonets-{yr}-lmd"
+        if has_mmd and not has_lmd:
+            return f"chervonets-{yr}-mmd"
+        return f"UNATTR:chervonets-{yr}"
+
+    # Nikolai II 10 Roubles (1898-1911)
+    if re.search(r"(?<![\d.,])10\s*(?:roubles?|rubles?|rubel|rubli|rub\.?)\b", low):
+        m_yr10 = re.search(r"\b(189[89]|190[0-469]|191[01])\b", low)
+        if m_yr10:
+            # Exclude 15 / 7.5 / 25 / 37.5 roubles
+            yr = m_yr10.group(1)
+            unambig10 = {
+                "1898": "nikolai-10r-1898-ag",
+                "1900": "nikolai-10r-1900-fz",
+                "1902": "nikolai-10r-1902-ar",
+                "1903": "nikolai-10r-1903-ar",
+                "1904": "nikolai-10r-1904-ar",
+                "1906": "nikolai-10r-1906-ar",
+                "1909": "nikolai-10r-1909-eb",
+                "1910": "nikolai-10r-1910-eb",
+                "1911": "nikolai-10r-1911-eb",
+            }
+            if yr in unambig10:
+                return unambig10[yr]
+            has_ag = bool(re.search(r"\bаг\b|\(\s*аг\s*\)|\bag\b|\(\s*ag\s*\)", low))
+            has_eb = bool(re.search(r"\bэб\b|\(\s*эб\s*\)|\beb\b|\(\s*eb\s*\)", low))
+            has_fz = bool(re.search(r"\bфз\b|\(\s*фз\s*\)|\bfz\b|\(\s*fz\s*\)", low))
+            has_ar = bool(re.search(r"\bар\b|\(\s*ар\s*\)|\bar\b|\(\s*ar\s*\)", low))
+            if yr == "1899":
+                hits = [("ag", has_ag), ("eb", has_eb), ("fz", has_fz)]
+                matched = [k for k, v in hits if v]
+                if len(matched) == 1:
+                    return f"nikolai-10r-1899-{matched[0]}"
+                return "UNATTR:nikolai-10r-1899"
+            if yr == "1901":
+                hits = [("fz", has_fz), ("ar", has_ar)]
+                matched = [k for k, v in hits if v]
+                if len(matched) == 1:
+                    return f"nikolai-10r-1901-{matched[0]}"
+                return "UNATTR:nikolai-10r-1901"
+
+    # Nikolai II 5 Roubles (1897-1911)
+    if (
+        re.search(r"(?<![\d.,/])5\s*(?:roubles?|rubles?|rubel|rubli|rub\.?)\b", low)
+        and not re.search(r"\b(?:15|25|37[.,]5|7[.,]5)\s*(?:roubles?|rubles?|rubel|rubli|rub\.?)\b", low)
+    ):
+        m_yr5 = re.search(r"\b(189[789]|190[0-4679]|191[01])\b", low)
+        if m_yr5:
+            yr = m_yr5.group(1)
+            unambig5 = {
+                "1900": "nikolai-5r-1900-fz",
+                "1902": "nikolai-5r-1902-ar",
+                "1903": "nikolai-5r-1903-ar",
+                "1904": "nikolai-5r-1904-ar",
+                "1906": "nikolai-5r-1906-eb",
+                "1907": "nikolai-5r-1907-eb",
+                "1909": "nikolai-5r-1909-eb",
+                "1910": "nikolai-5r-1910-eb",
+                "1911": "nikolai-5r-1911-eb",
+            }
+            if yr in unambig5:
+                return unambig5[yr]
+            is_smooth = bool(re.search(r"plain\s+edge|smooth\s+edge|no\s+edge|without\s+mintmark|гладкий\s+гурт", low))
+            is_180 = bool(re.search(r"180\s*°|180\s*deg|coin\s+alignment|соосность", low))
+            if yr == "1897":
+                return "nikolai-5r-1897-none" if is_smooth else "nikolai-5r-1897-ag"
+            if yr == "1898":
+                if is_smooth:
+                    return "nikolai-5r-1898-smooth"
+                if is_180:
+                    return "nikolai-5r-1898-ag-180"
+                return "nikolai-5r-1898-ag"
+            has_eb = bool(re.search(r"\bэб\b|\(\s*эб\s*\)|\beb\b|\(\s*eb\s*\)", low))
+            has_fz = bool(re.search(r"\bфз\b|\(\s*фз\s*\)|\bfz\b|\(\s*fz\s*\)", low))
+            has_ar = bool(re.search(r"\bар\b|\(\s*ар\s*\)|\bar\b|\(\s*ar\s*\)", low))
+            if yr == "1899":
+                hits = [("eb", has_eb), ("fz", has_fz)]
+                matched = [k for k, v in hits if v]
+                if len(matched) == 1:
+                    return f"nikolai-5r-1899-{matched[0]}"
+                return "UNATTR:nikolai-5r-1899"
+            if yr == "1901":
+                hits = [("fz", has_fz), ("ar", has_ar)]
+                matched = [k for k, v in hits if v]
+                if len(matched) == 1:
+                    return f"nikolai-5r-1901-{matched[0]}"
+                return "UNATTR:nikolai-5r-1901"
+
+    return None
 
 
 def main():
@@ -434,7 +525,7 @@ def main():
     print(f"Total unique lots scanned: {len(seen_ids)}")
     print(f"Matched & saved lots: {len(records)}")
     print(f"By tier: {dict(tier_counts)}")
-    print(f"\nBy coin ({len(coin_counts)} / 16 target coins):")
+    print(f"\nBy coin ({len(coin_counts)} / 48 catalog coins):")
     for cid, cnt in sorted(coin_counts.items()):
         eu_cnt = sum(1 for r in records if r["coinId"] == cid and r["region"] == "EU")
         us_cnt = sum(1 for r in records if r["coinId"] == cid and r["region"] == "US/JP")
