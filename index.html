@@ -79,10 +79,17 @@
         </div>
       </header>
 
-      <!-- Контент страницы -->
-      <main class="content" id="appContent">
-        <div class="loading-state">Загрузка каталога...</div>
-      </main>
+      <div class="content-shell" id="contentShell">
+        <!-- Контент страницы -->
+        <main class="content" id="appContent">
+          <div class="loading-state">Загрузка каталога...</div>
+        </main>
+
+        <!-- Липкий калькулятор справа на всех страницах -->
+        <aside class="coin-page-aside global-calc-aside" id="globalStickyAside" aria-label="Калькулятор закупа (Беларусь)">
+          <div id="globalStickyCalc"></div>
+        </aside>
+      </div>
 
       <footer class="app-footer">
         <div>

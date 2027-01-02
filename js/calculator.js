@@ -1,4 +1,4 @@
-// Калькулятор закупа и маржи золотых монет 900 пробы для Беларуси (с автокурсом bsdm.by)
+// Калькулятор закупа и прибыли золотых монет 900 пробы для Беларуси (с автокурсом bsdm.by)
 import { CATEGORIES } from '../data/catalog.js';
 import {
   getBsdmState,
@@ -18,12 +18,18 @@ const CALC_COINS = [
   { id: 'nikolai-5r', label: '5 рублей Николай II', short: '5 руб.', weightGr: 4.3, pureGoldGr: 3.87, pureGoldOz: 0.1244 },
 ];
 
-const TAX_MODES = {
-  turnover: { label: 'Налог с выручки (УСН)', defaultRate: 6 },
-  npd_by: { label: 'НПД Беларусь (с выручки)', defaultRate: 10 },
-  profit: { label: 'Налог с прибыли (маржи)', defaultRate: 13 },
-  none: { label: 'Без налога', defaultRate: 0 },
-};
+const NIKOLAI_DENOMS = [
+  { id: 'nikolai-15r', short: '15 руб.' },
+  { id: 'nikolai-10r', short: '10 руб.' },
+  { id: 'nikolai-7_5r', short: '7,5 руб.' },
+  { id: 'nikolai-5r', short: '5 руб.' },
+];
+
+const CIS_SEGMENTS = [
+  { key: 'raw', label: 'Голая' },
+  { key: 'ru', label: 'РФ-слаб' },
+  { key: 'intl', label: 'NGC/PCGS' },
+];
 
 const calcState = {
   initialized: false,
@@ -34,10 +40,7 @@ const calcState = {
   customBsdm900Byn: null,
   buyPrice: 0,
   sellPrice: 0,
-  taxMode: 'turnover',
-  taxRate: 6,
-  extraExpense: 0,
-  targetNetPct: 5,
+  targetPct: 5,
 };
 
 function escapeHtml(str) {
@@ -95,8 +98,7 @@ function getCoinDef(coinId = calcState.coinId) {
 
 function roundInputAmount(val, curr) {
   if (!Number.isFinite(val)) return 0;
-  if (curr === 'BYN') return Math.round(val);
-  if (curr === 'USD') return Math.round(val);
+  if (curr === 'BYN' || curr === 'USD') return Math.round(val);
   return Math.round(val / 100) * 100;
 }
 
@@ -107,7 +109,6 @@ function fmtCurrPair(amount, baseCurr, targetCurr) {
 
 function fmtMulti(amount, baseCurr, includeSign = false) {
   const order = ['BYN', 'USD', 'RUB'];
-  const prefix = includeSign && amount > 0 ? '+' : '';
   const signFn = (v) => (includeSign && v > 0 ? '+' : '');
   const usd = convertToUsd(amount, baseCurr);
   return order.map((c) => {
@@ -127,56 +128,17 @@ function fmtSignedMoney(val, curr) {
   return `${sign}${formatMoney(val, curr)}`;
 }
 
-function ensureInitialized() {
-  if (calcState.initialized) return;
-  const coin = getCoinDef('nikolai-10r');
-  const scrapByn = coin.weightGr * getEffectiveBsdm900();
-  calcState.buyPrice = Math.round(scrapByn * 1.08);
-  calcState.sellPrice = Math.round(scrapByn * 1.18);
-  calcState.initialized = true;
+function getCurrencySymbol(curr) {
+  if (curr === 'RUB') return '₽';
+  if (curr === 'USD') return '$';
+  return 'BYN';
 }
 
-function computeDeal({ buy, sell, expense, taxMode, taxRate, targetNetPct }) {
-  const gross = sell - buy;
-  const t = taxMode === 'none' ? 0 : Math.max(0, Math.min(99, Number(taxRate) || 0)) / 100;
-  const target = Math.max(0, Number(targetNetPct) || 0) / 100;
-
-  let tax = 0;
-  if (taxMode === 'turnover' || taxMode === 'npd_by') {
-    tax = Math.max(0, sell) * t;
-  } else if (taxMode === 'profit') {
-    tax = Math.max(0, sell - buy - expense) * t;
-  }
-
-  const net = sell - buy - expense - tax;
-  const roiPct = buy > 0 ? (net / buy) * 100 : 0;
-  const netMarginPct = sell > 0 ? (net / sell) * 100 : 0;
-  const grossPct = buy > 0 ? (gross / buy) * 100 : 0;
-
-  let breakEvenSell = buy + expense;
-  if (taxMode === 'turnover' || taxMode === 'npd_by') {
-    breakEvenSell = t < 0.99 ? (buy + expense) / (1 - t) : Infinity;
-  }
-
-  let maxBuy = 0;
-  if (taxMode === 'turnover' || taxMode === 'npd_by') {
-    maxBuy = (sell * (1 - t) - expense) / (1 + target);
-  } else if (taxMode === 'profit') {
-    const denom = 1 - t + target;
-    maxBuy = denom > 0 ? ((sell - expense) * (1 - t)) / denom : 0;
-  } else {
-    maxBuy = (sell - expense) / (1 + target);
-  }
-  maxBuy = Math.max(0, maxBuy);
-
-  let targetSell = buy * (1 + target) + expense;
-  if (taxMode === 'turnover' || taxMode === 'npd_by') {
-    targetSell = t < 0.99 ? (buy * (1 + target) + expense) / (1 - t) : Infinity;
-  } else if (taxMode === 'profit') {
-    targetSell = t < 0.99 ? buy + expense + (buy * target) / (1 - t) : Infinity;
-  }
-
-  return { gross, grossPct, tax, net, roiPct, netMarginPct, breakEvenSell, maxBuy, targetSell };
+function formatDateRuShort(iso) {
+  if (!iso) return '—';
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 function getScrapInCurrency(coin, curr) {
@@ -191,17 +153,23 @@ function getSpotInCurrency(coin, curr) {
   return convertFromUsd(spotUsd, curr);
 }
 
-function getCurrencySymbol(curr) {
-  if (curr === 'RUB') return '₽';
-  if (curr === 'USD') return '$';
-  return 'BYN';
+function computeSimpleDeal({ buy, sell, targetPct }) {
+  const profit = sell - buy;
+  const roiPct = buy > 0 ? (profit / buy) * 100 : 0;
+  const marginPct = sell > 0 ? (profit / sell) * 100 : 0;
+  const target = Math.max(0, Number(targetPct) || 0) / 100;
+  const maxBuy = sell > 0 ? sell / (1 + target) : 0;
+  const targetSell = buy > 0 ? buy * (1 + target) : 0;
+  return { profit, roiPct, marginPct, maxBuy, targetSell };
 }
 
-function formatDateRuShort(iso) {
-  if (!iso) return '—';
-  const d = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+function ensureInitialized() {
+  if (calcState.initialized) return;
+  const coin = getCoinDef('nikolai-10r');
+  const scrapByn = coin.weightGr * getEffectiveBsdm900();
+  calcState.buyPrice = Math.round(scrapByn * 1.08);
+  calcState.sellPrice = Math.round(scrapByn * 1.18);
+  calcState.initialized = true;
 }
 
 export function renderCalculatorPage(container, { getCategoryMarketStats, onRatesRefreshed } = {}) {
@@ -212,14 +180,11 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
   const rate900 = getEffectiveBsdm900();
   const ratePure = getEffectiveBsdmPure();
   const isCustomRate = Number.isFinite(calcState.customBsdm900Byn) && calcState.customBsdm900Byn > 0;
+
   const coinOptionsHtml = [
     ...CALC_COINS.map((c) => `<option value="${c.id}" ${calcState.coinId === c.id ? 'selected' : ''}>${escapeHtml(c.label)} · ${fmtNum(c.weightGr, c.weightGr % 1 === 0 ? 1 : 2)} г (900)</option>`),
     `<option value="custom" ${calcState.coinId === 'custom' ? 'selected' : ''}>Свой вес (900 проба)</option>`,
   ].join('');
-
-  const taxOptionsHtml = Object.entries(TAX_MODES).map(([key, def]) => (
-    `<option value="${key}" ${calcState.taxMode === key ? 'selected' : ''}>${escapeHtml(def.label)}</option>`
-  )).join('');
 
   const asOfText = bsdm.asOf ? formatDateRuShort(bsdm.asOf) : '—';
   const lastUpdatedText = ratesState.updatedAtMinsk ? ` · обновл. ${escapeHtml(ratesState.updatedAtMinsk)} (Минск)` : '';
@@ -228,8 +193,8 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
     <div class="calc-page">
       <div class="calc-header">
         <div>
-          <h1 class="page-title">Калькулятор закупа и маржи (Беларусь)</h1>
-          <p class="calc-subtitle">Расчёт сделки с учётом живой цены лома 900 пробы <strong>bsdm.by</strong>, налогов и целевой чистой прибыли в <strong>BYN</strong>, <strong>₽</strong> и <strong>$</strong>.</p>
+          <h1 class="page-title">Калькулятор закупа и прибыли (Беларусь)</h1>
+          <p class="calc-subtitle">Расчёт закупа и прибыли с учётом живой цены лома 900 пробы <strong>bsdm.by</strong> в <strong>BYN</strong>, <strong>$</strong> и <strong>₽</strong>.</p>
         </div>
       </div>
 
@@ -257,12 +222,12 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
         </div>
       </div>
 
-      <div class="calc-presets" role="group" aria-label="Быстрые пресеты">
-        <span class="calc-presets-label">Быстрые сценарии:</span>
-        <button type="button" class="calc-preset-btn" data-preset="by-10r">РБ: 10 руб. (от лома bsdm.by)</button>
-        <button type="button" class="calc-preset-btn" data-preset="ru-10r">Пример РФ: 10 руб. (115 → 125 тыс. ₽)</button>
-        <button type="button" class="calc-preset-btn" data-preset="ru-5r">Пример РФ: 5 руб. (55 → 65 тыс. ₽)</button>
-        <button type="button" class="calc-preset-btn" data-preset="by-npd">НПД РБ 10% (10 руб.)</button>
+      <div class="calc-presets" role="group" aria-label="Быстрые сценарии">
+        <span class="calc-presets-label">Быстрый выбор:</span>
+        <button type="button" class="calc-preset-btn" data-preset="nikolai-10r">10 руб. (+8% к лому)</button>
+        <button type="button" class="calc-preset-btn" data-preset="nikolai-5r">5 руб. (+8% к лому)</button>
+        <button type="button" class="calc-preset-btn" data-preset="nikolai-15r">15 руб. (+8% к лому)</button>
+        <button type="button" class="calc-preset-btn" data-preset="chervonets">Червонец (+8% к лому)</button>
       </div>
 
       <div class="calc-grid">
@@ -296,8 +261,8 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
               <label>Валюта ввода</label>
               <div class="calc-curr-toggle" role="group" aria-label="Валюта ввода">
                 <button type="button" class="calc-curr-btn ${calcState.inputCurrency === 'BYN' ? 'active' : ''}" data-curr="BYN">BYN</button>
-                <button type="button" class="calc-curr-btn ${calcState.inputCurrency === 'RUB' ? 'active' : ''}" data-curr="RUB">₽</button>
                 <button type="button" class="calc-curr-btn ${calcState.inputCurrency === 'USD' ? 'active' : ''}" data-curr="USD">$</button>
+                <button type="button" class="calc-curr-btn ${calcState.inputCurrency === 'RUB' ? 'active' : ''}" data-curr="RUB">₽</button>
               </div>
             </div>
             <div class="calc-field">
@@ -326,35 +291,18 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
             <label for="calcSellInput">Цена продажи за 1 монету (<span class="calc-curr-sym">${getCurrencySymbol(calcState.inputCurrency)}</span>)</label>
             <input type="number" id="calcSellInput" min="0" step="any" value="${calcState.sellPrice}">
             <div class="calc-quick-pills">
-              <button type="button" class="calc-pill" data-sell-mult="1.08">+8% к закупу</button>
+              <button type="button" class="calc-pill" data-sell-mult="1.05">+5% к закупу</button>
               <button type="button" class="calc-pill" data-sell-mult="1.10">+10%</button>
               <button type="button" class="calc-pill" data-sell-mult="1.15">+15%</button>
-              <button type="button" class="calc-pill calc-pill-cis" id="calcQuickCisBtn" hidden>Средняя СНГ</button>
             </div>
+            <div class="calc-quick-pills" id="calcCisSegPills"></div>
           </div>
 
           <div class="calc-divider"></div>
 
-          <div class="calc-row-tax">
-            <div class="calc-field">
-              <label for="calcTaxModeSelect">Налоговый режим</label>
-              <select id="calcTaxModeSelect">${taxOptionsHtml}</select>
-            </div>
-            <div class="calc-field">
-              <label for="calcTaxRateInput">Ставка (%)</label>
-              <input type="number" id="calcTaxRateInput" min="0" max="99" step="0.5" value="${calcState.taxRate}" ${calcState.taxMode === 'none' ? 'disabled' : ''}>
-            </div>
-          </div>
-
-          <div class="calc-row-2">
-            <div class="calc-field">
-              <label for="calcExpenseInput">Доп. расходы на 1 шт. (<span class="calc-curr-sym">${getCurrencySymbol(calcState.inputCurrency)}</span>)</label>
-              <input type="number" id="calcExpenseInput" min="0" step="any" value="${calcState.extraExpense}" placeholder="Доставка, слаб, комиссия">
-            </div>
-            <div class="calc-field">
-              <label for="calcTargetNetInput">Целевая чистая прибыль (%)</label>
-              <input type="number" id="calcTargetNetInput" min="0" max="200" step="0.5" value="${calcState.targetNetPct}">
-            </div>
+          <div class="calc-field">
+            <label for="calcTargetInput">Целевая прибыль (%) — для ориентира макс. закупа и продажи</label>
+            <input type="number" id="calcTargetInput" min="0" max="200" step="0.5" value="${calcState.targetPct}">
           </div>
         </section>
 
@@ -365,7 +313,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
         <div class="calc-ref-head">
           <div>
             <h2 class="calc-card-title">Сводная таблица закупа по всем номиналам (РБ, 900 проба)</h2>
-            <p class="calc-ref-sub" id="calcRefSub">Кликните по строке, чтобы загрузить номинал и его расчёт в калькулятор.</p>
+            <p class="calc-ref-sub">Кликните по строке, чтобы загрузить номинал и его расчёт в калькулятор.</p>
           </div>
         </div>
         <div class="calc-table-wrap">
@@ -376,9 +324,9 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
                 <th>Вес 900 / чистое</th>
                 <th>Лом bsdm.by (BYN / $ / ₽)</th>
                 <th id="calcRefBuyHead">Закуп</th>
-                <th>Мин. продажа в 0</th>
                 <th id="calcRefTargetHead">Продажа (+целевая)</th>
-                <th>Средняя СНГ</th>
+                <th>СНГ (голая)</th>
+                <th>СНГ (РФ-слаб / NGC)</th>
               </tr>
             </thead>
             <tbody id="calcRefTableBody"></tbody>
@@ -390,9 +338,25 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
 
   function getMarketStats(coinId) {
     if (typeof getCategoryMarketStats !== 'function' || coinId === 'custom') {
-      return { cisAvgUsd: null, cisCount: 0, euAvgUsd: null, euCount: 0 };
+      return {
+        cisAvgUsd: null,
+        cisCount: 0,
+        cisBreakdown: { raw: { avgUsd: null, count: 0 }, ru: { avgUsd: null, count: 0 }, intl: { avgUsd: null, count: 0 } },
+        euAvgUsd: null,
+        euCount: 0,
+      };
     }
-    return getCategoryMarketStats(coinId) || { cisAvgUsd: null, cisCount: 0, euAvgUsd: null, euCount: 0 };
+    return getCategoryMarketStats(coinId) || {
+      cisAvgUsd: null,
+      cisCount: 0,
+      cisBreakdown: { raw: { avgUsd: null, count: 0 }, ru: { avgUsd: null, count: 0 }, intl: { avgUsd: null, count: 0 } },
+      euAvgUsd: null,
+      euCount: 0,
+    };
+  }
+
+  function isCustomRateNow() {
+    return Number.isFinite(calcState.customBsdm900Byn) && calcState.customBsdm900Byn > 0;
   }
 
   function syncCurrencySymbols() {
@@ -409,10 +373,7 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
     const qty = Math.max(1, Math.round(Number(calcState.qty) || 1));
     const buy = Math.max(0, Number(calcState.buyPrice) || 0);
     const sell = Math.max(0, Number(calcState.sellPrice) || 0);
-    const expense = Math.max(0, Number(calcState.extraExpense) || 0);
-    const taxMode = calcState.taxMode;
-    const taxRate = taxMode === 'none' ? 0 : Math.max(0, Math.min(99, Number(calcState.taxRate) || 0));
-    const targetNetPct = Math.max(0, Number(calcState.targetNetPct) || 0);
+    const targetPct = Math.max(0, Number(calcState.targetPct) || 0);
 
     const rate900Now = getEffectiveBsdm900();
     const scrapCurr = getScrapInCurrency(coin, curr);
@@ -424,19 +385,32 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
     const premiumVsScrap = buy - scrapCurr;
     const premiumVsScrapPct = scrapCurr > 0 ? (premiumVsScrap / scrapCurr) * 100 : 0;
 
-    const deal = computeDeal({ buy, sell, expense, taxMode, taxRate, targetNetPct });
+    const deal = computeSimpleDeal({ buy, sell, targetPct });
     const mkt = getMarketStats(coin.id);
+    const br = mkt.cisBreakdown || { raw: {}, ru: {}, intl: {} };
 
-    const quickCisBtn = container.querySelector('#calcQuickCisBtn');
-    if (quickCisBtn) {
-      if (mkt.cisAvgUsd && mkt.cisAvgUsd > 0) {
-        const cisVal = convertFromUsd(mkt.cisAvgUsd, curr);
-        quickCisBtn.hidden = false;
-        quickCisBtn.textContent = `Средняя СНГ (${formatMoney(cisVal, curr)})`;
-        quickCisBtn.dataset.cisVal = String(roundInputAmount(cisVal, curr));
-      } else {
-        quickCisBtn.hidden = true;
-      }
+    // Кнопки 3 сегментов СНГ для цены продажи
+    const cisPillsEl = container.querySelector('#calcCisSegPills');
+    if (cisPillsEl) {
+      const segButtons = CIS_SEGMENTS.map((seg) => {
+        const d = br[seg.key];
+        if (!d || !d.avgUsd || d.avgUsd <= 0) return '';
+        const val = roundInputAmount(convertFromUsd(d.avgUsd, curr), curr);
+        return `<button type="button" class="calc-pill calc-pill-cis" data-cis-val="${val}" title="Средняя цена СНГ 2026 (${seg.label}): ${formatMoney(val, curr)}">${escapeHtml(seg.label)}: ${formatMoney(val, curr)}</button>`;
+      }).filter(Boolean).join('');
+      cisPillsEl.innerHTML = segButtons;
+      cisPillsEl.hidden = !segButtons;
+      cisPillsEl.querySelectorAll('[data-cis-val]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = parseFloat(btn.dataset.cisVal);
+          if (Number.isFinite(val) && val > 0) {
+            calcState.sellPrice = val;
+            const sellEl = container.querySelector('#calcSellInput');
+            if (sellEl) sellEl.value = val;
+            updateOutputsAndTable();
+          }
+        });
+      });
     }
 
     const customPureLabel = container.querySelector('#calcCustomPureLabel');
@@ -452,30 +426,29 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
     if (resetRateBtn) resetRateBtn.hidden = !isCustomRateNow();
 
     let profitClass = 'is-negative';
-    if (deal.net > 0 && deal.roiPct >= 2) profitClass = 'is-positive';
-    else if (deal.net > 0) profitClass = 'is-warn';
+    if (deal.profit > 0 && deal.roiPct >= 2) profitClass = 'is-positive';
+    else if (deal.profit > 0) profitClass = 'is-warn';
 
     const otherCurrs = ['BYN', 'USD', 'RUB'].filter((c) => c !== curr);
     const otherProfitLine = otherCurrs.map((c) => {
-      const val = convertFromUsd(convertToUsd(deal.net, curr), c);
+      const val = convertFromUsd(convertToUsd(deal.profit, curr), c);
       return `<span>${fmtSignedMoney(val, c)}</span>`;
     }).join('<span class="calc-dot">·</span>');
-
-    const taxLabel = taxMode === 'none'
-      ? 'Налог (0%)'
-      : `${TAX_MODES[taxMode].label} (${fmtNum(taxRate, taxRate % 1 === 0 ? 0 : 1)}%)`;
 
     const totalBlockHtml = qty > 1 ? `
       <div class="calc-batch-box">
         <div class="calc-batch-title">Итого на партию (${qty} шт.)</div>
         <div class="calc-batch-grid">
           <div><span>Закуп</span><strong>${formatMoney(buy * qty, curr)}</strong></div>
-          <div><span>Выручка</span><strong>${formatMoney(sell * qty, curr)}</strong></div>
-          <div><span>Налог + расх.</span><strong>${formatMoney((deal.tax + expense) * qty, curr)}</strong></div>
-          <div><span>Чистая</span><strong class="${deal.net >= 0 ? 'txt-green' : 'txt-red'}">${fmtSignedMoney(deal.net * qty, curr)}</strong></div>
+          <div><span>Продажа</span><strong>${formatMoney(sell * qty, curr)}</strong></div>
+          <div><span>Лом bsdm.by</span><strong>${formatMoney(scrapCurr * qty, curr)}</strong></div>
+          <div><span>Прибыль</span><strong class="${deal.profit >= 0 ? 'txt-green' : 'txt-red'}">${fmtSignedMoney(deal.profit * qty, curr)}</strong></div>
         </div>
       </div>
     ` : '';
+
+    const rawAvgCurr = br.raw?.avgUsd ? convertFromUsd(br.raw.avgUsd, curr) : null;
+    const diffToRaw = rawAvgCurr ? rawAvgCurr - buy : null;
 
     const outputsEl = container.querySelector('#calcOutputs');
     if (outputsEl) {
@@ -493,27 +466,27 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
             <span class="calc-mkt-sub">${fmtCurrPair(spotUsd, 'USD', 'BYN')} · скупка ${scrapSpreadPct >= 0 ? '+' : ''}${fmtNum(scrapSpreadPct, 1)}%</span>
           </div>
           <div class="calc-mkt-box">
-            <span class="calc-mkt-label">Средняя СНГ (Мешок)</span>
-            <strong class="calc-mkt-val">${mkt.cisAvgUsd ? formatMoney(convertFromUsd(mkt.cisAvgUsd, curr), curr) : '—'}</strong>
-            <span class="calc-mkt-sub">${mkt.cisAvgUsd ? `${fmtCurrPair(mkt.cisAvgUsd, 'USD', 'BYN')} · ${mkt.cisCount} прод.` : 'нет данных'}</span>
+            <span class="calc-mkt-label">СНГ: Голая / РФ-слаб</span>
+            <strong class="calc-mkt-val">${br.raw?.avgUsd ? formatMoney(convertFromUsd(br.raw.avgUsd, curr), curr) : '—'}</strong>
+            <span class="calc-mkt-sub">РФ-слаб: ${br.ru?.avgUsd ? formatMoney(convertFromUsd(br.ru.avgUsd, curr), curr) : '—'}</span>
           </div>
           <div class="calc-mkt-box">
-            <span class="calc-mkt-label">Средняя EU (аукционы)</span>
-            <strong class="calc-mkt-val">${mkt.euAvgUsd ? formatMoney(convertFromUsd(mkt.euAvgUsd, curr), curr) : '—'}</strong>
-            <span class="calc-mkt-sub">${mkt.euAvgUsd ? `${fmtCurrPair(mkt.euAvgUsd, 'USD', 'BYN')} · ${mkt.euCount} прод.` : 'нет данных'}</span>
+            <span class="calc-mkt-label">СНГ: NGC/PCGS · EU</span>
+            <strong class="calc-mkt-val">${br.intl?.avgUsd ? formatMoney(convertFromUsd(br.intl.avgUsd, curr), curr) : '—'}</strong>
+            <span class="calc-mkt-sub">EU: ${mkt.euAvgUsd ? formatMoney(convertFromUsd(mkt.euAvgUsd, curr), curr) : '—'}</span>
           </div>
         </div>
 
         <div class="calc-profit-hero ${profitClass}">
           <div class="calc-profit-top">
-            <span class="calc-profit-label">Чистая прибыль на 1 монету (на руки)</span>
+            <span class="calc-profit-label">Прибыль на 1 монету</span>
             <span class="calc-profit-roi">ROI к закупу: <strong>${deal.roiPct >= 0 ? '+' : ''}${fmtNum(deal.roiPct, 1)}%</strong></span>
           </div>
-          <div class="calc-profit-main">${fmtSignedMoney(deal.net, curr)}</div>
+          <div class="calc-profit-main">${fmtSignedMoney(deal.profit, curr)}</div>
           <div class="calc-profit-sub">
             ${otherProfitLine}
             <span class="calc-dot">·</span>
-            <span>Маржа к выручке: ${fmtNum(deal.netMarginPct, 1)}%</span>
+            <span>Маржа к продаже: ${fmtNum(deal.marginPct, 1)}%</span>
           </div>
         </div>
 
@@ -525,73 +498,53 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
             <span class="calc-srow-val ${premiumVsScrap <= 0 ? 'txt-green' : ''}">
               <strong>${fmtSignedMoney(premiumVsScrap, curr)}</strong>
               <small>(${premiumVsScrapPct >= 0 ? '+' : ''}${fmtNum(premiumVsScrapPct, 1)}%)</small>
+              <div class="calc-srow-multi">${fmtMulti(premiumVsScrap, curr, true)}</div>
             </span>
           </div>
+          ${diffToRaw !== null ? `
           <div class="calc-srow">
-            <span>Грязная маржа (Продажа − Закупка)</span>
-            <span class="calc-srow-val">
-              <strong>${fmtSignedMoney(deal.gross, curr)}</strong>
-              <small>(${deal.grossPct >= 0 ? '+' : ''}${fmtNum(deal.grossPct, 1)}%)</small>
-              <div class="calc-srow-multi">${fmtMulti(deal.gross, curr, true)}</div>
-            </span>
-          </div>
-          <div class="calc-srow">
-            <span>${escapeHtml(taxLabel)}</span>
-            <span class="calc-srow-val txt-muted-dark">
-              <strong>−${formatMoney(deal.tax, curr)}</strong>
-              <div class="calc-srow-multi">${fmtMulti(deal.tax, curr, false)}</div>
-            </span>
-          </div>
-          ${expense > 0 ? `
-          <div class="calc-srow">
-            <span>Доп. расходы на 1 монету</span>
-            <span class="calc-srow-val txt-muted-dark">
-              <strong>−${formatMoney(expense, curr)}</strong>
+            <span>Закуп vs СНГ «Голая»</span>
+            <span class="calc-srow-val ${diffToRaw >= 0 ? 'txt-green' : 'txt-red'}">
+              <strong>${fmtSignedMoney(diffToRaw, curr)}</strong>
+              <small>(${diffToRaw >= 0 ? 'запас' : 'выше рынка'})</small>
             </span>
           </div>` : ''}
         </div>
 
         <div class="calc-guardrails">
           <div class="calc-guard-box">
-            <span class="calc-guard-label">Точка безубыточности (мин. продажа в 0)</span>
-            <strong class="calc-guard-val">${Number.isFinite(deal.breakEvenSell) ? formatMoney(deal.breakEvenSell, curr) : '—'}</strong>
-            <span class="calc-guard-sub">${Number.isFinite(deal.breakEvenSell) ? fmtMulti(deal.breakEvenSell, curr) : 'проверьте ставку налога'}</span>
-          </div>
-          <div class="calc-guard-box">
-            <span class="calc-guard-label">Макс. закуп под +${fmtNum(targetNetPct, targetNetPct % 1 === 0 ? 0 : 1)}% чистыми</span>
+            <span class="calc-guard-label">Макс. закуп под +${fmtNum(targetPct, targetPct % 1 === 0 ? 0 : 1)}%</span>
             <strong class="calc-guard-val">${formatMoney(deal.maxBuy, curr)}</strong>
             <span class="calc-guard-sub">${fmtMulti(deal.maxBuy, curr)}</span>
+          </div>
+          <div class="calc-guard-box">
+            <span class="calc-guard-label">Продажа под +${fmtNum(targetPct, targetPct % 1 === 0 ? 0 : 1)}%</span>
+            <strong class="calc-guard-val">${formatMoney(deal.targetSell, curr)}</strong>
+            <span class="calc-guard-sub">${fmtMulti(deal.targetSell, curr)}</span>
           </div>
         </div>
       `;
     }
 
-    // Сводная таблица по всем 5 номиналам (считаем с текущей премией к лому, ограниченной -20..+100%, иначе +8%)
     const usedPremiumPct = Number.isFinite(premiumVsScrapPct) && premiumVsScrapPct >= -20 && premiumVsScrapPct <= 100
       ? premiumVsScrapPct
       : 8;
     const buyHead = container.querySelector('#calcRefBuyHead');
     if (buyHead) buyHead.textContent = `Закуп (${usedPremiumPct >= 0 ? '+' : ''}${fmtNum(usedPremiumPct, 1)}% к лому)`;
     const targetHead = container.querySelector('#calcRefTargetHead');
-    if (targetHead) targetHead.textContent = `Продажа (+${fmtNum(targetNetPct, targetNetPct % 1 === 0 ? 0 : 1)}% чистыми)`;
+    if (targetHead) targetHead.textContent = `Продажа (+${fmtNum(targetPct, targetPct % 1 === 0 ? 0 : 1)}%)`;
 
     const refBody = container.querySelector('#calcRefTableBody');
     if (refBody) {
       refBody.innerHTML = CALC_COINS.map((c) => {
         const sByn = c.weightGr * rate900Now;
         const bCurr = roundInputAmount(getScrapInCurrency(c, curr) * (1 + usedPremiumPct / 100), curr);
-        const rowDeal = computeDeal({
-          buy: bCurr,
-          sell: bCurr,
-          expense,
-          taxMode,
-          taxRate,
-          targetNetPct,
-        });
+        const rowDeal = computeSimpleDeal({ buy: bCurr, sell: bCurr, targetPct });
         const cm = getMarketStats(c.id);
+        const cbr = cm.cisBreakdown || { raw: {}, ru: {}, intl: {} };
         const isActive = calcState.coinId === c.id;
         return `
-          <tr class="calc-ref-row ${isActive ? 'active' : ''}" data-ref-coin="${c.id}" data-ref-buy="${bCurr}" data-ref-sell="${Number.isFinite(rowDeal.targetSell) ? roundInputAmount(rowDeal.targetSell, curr) : bCurr}">
+          <tr class="calc-ref-row ${isActive ? 'active' : ''}" data-ref-coin="${c.id}" data-ref-buy="${bCurr}" data-ref-sell="${roundInputAmount(rowDeal.targetSell, curr)}">
             <td><strong>${escapeHtml(c.short)}</strong><div class="calc-ref-tiny">${escapeHtml(c.label)}</div></td>
             <td>${fmtNum(c.weightGr, c.weightGr % 1 === 0 ? 1 : 2)} г <span class="calc-ref-tiny">/ ${fmtNum(c.pureGoldGr, 2)} г</span></td>
             <td>
@@ -603,15 +556,15 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
               <div class="calc-ref-tiny">${fmtCurrPair(bCurr, curr, curr === 'BYN' ? 'USD' : 'BYN')}</div>
             </td>
             <td>
-              <strong>${Number.isFinite(rowDeal.breakEvenSell) ? formatMoney(rowDeal.breakEvenSell, curr) : '—'}</strong>
-              <div class="calc-ref-tiny">${Number.isFinite(rowDeal.breakEvenSell) ? fmtCurrPair(rowDeal.breakEvenSell, curr, curr === 'BYN' ? 'USD' : 'BYN') : ''}</div>
+              <strong class="txt-green">${formatMoney(rowDeal.targetSell, curr)}</strong>
+              <div class="calc-ref-tiny">${fmtCurrPair(rowDeal.targetSell, curr, curr === 'BYN' ? 'USD' : 'BYN')}</div>
             </td>
             <td>
-              <strong class="txt-green">${Number.isFinite(rowDeal.targetSell) ? formatMoney(rowDeal.targetSell, curr) : '—'}</strong>
-              <div class="calc-ref-tiny">${Number.isFinite(rowDeal.targetSell) ? fmtCurrPair(rowDeal.targetSell, curr, curr === 'BYN' ? 'USD' : 'BYN') : ''}</div>
+              ${cbr.raw?.avgUsd ? `<strong>${formatMoney(convertFromUsd(cbr.raw.avgUsd, curr), curr)}</strong><div class="calc-ref-tiny">${cbr.raw.count} прод.</div>` : '<span class="muted">—</span>'}
             </td>
             <td>
-              ${cm.cisAvgUsd ? `<strong>${formatMoney(convertFromUsd(cm.cisAvgUsd, curr), curr)}</strong><div class="calc-ref-tiny">${cm.cisCount} прод.</div>` : '<span class="muted">—</span>'}
+              <div class="calc-ref-tiny">РФ: <strong>${cbr.ru?.avgUsd ? formatMoney(convertFromUsd(cbr.ru.avgUsd, curr), curr) : '—'}</strong></div>
+              <div class="calc-ref-tiny">NGC: <strong>${cbr.intl?.avgUsd ? formatMoney(convertFromUsd(cbr.intl.avgUsd, curr), curr) : '—'}</strong></div>
             </td>
           </tr>
         `;
@@ -639,70 +592,22 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
     }
   }
 
-  function isCustomRateNow() {
-    return Number.isFinite(calcState.customBsdm900Byn) && calcState.customBsdm900Byn > 0;
-  }
-
-  function applyPreset(presetId) {
+  function applyPreset(coinId) {
+    calcState.coinId = coinId;
+    const scrap = getScrapInCurrency(getCoinDef(coinId), calcState.inputCurrency);
+    calcState.buyPrice = roundInputAmount(scrap * 1.08, calcState.inputCurrency);
+    calcState.sellPrice = roundInputAmount(scrap * 1.18, calcState.inputCurrency);
     const coinSelect = container.querySelector('#calcCoinSelect');
     const customRow = container.querySelector('#calcCustomWeightRow');
     const buyEl = container.querySelector('#calcBuyInput');
     const sellEl = container.querySelector('#calcSellInput');
-    const taxModeEl = container.querySelector('#calcTaxModeSelect');
-    const taxRateEl = container.querySelector('#calcTaxRateInput');
-    const expEl = container.querySelector('#calcExpenseInput');
-
-    if (presetId === 'by-10r') {
-      calcState.inputCurrency = 'BYN';
-      calcState.coinId = 'nikolai-10r';
-      const scrap = getScrapInCurrency(getCoinDef('nikolai-10r'), 'BYN');
-      calcState.buyPrice = Math.round(scrap * 1.08);
-      calcState.sellPrice = Math.round(scrap * 1.18);
-      calcState.taxMode = 'turnover';
-      calcState.taxRate = 6;
-      calcState.extraExpense = 0;
-    } else if (presetId === 'ru-10r') {
-      calcState.inputCurrency = 'RUB';
-      calcState.coinId = 'nikolai-10r';
-      calcState.buyPrice = 115000;
-      calcState.sellPrice = 125000;
-      calcState.taxMode = 'turnover';
-      calcState.taxRate = 6;
-      calcState.extraExpense = 0;
-    } else if (presetId === 'ru-5r') {
-      calcState.inputCurrency = 'RUB';
-      calcState.coinId = 'nikolai-5r';
-      calcState.buyPrice = 55000;
-      calcState.sellPrice = 65000;
-      calcState.taxMode = 'turnover';
-      calcState.taxRate = 6;
-      calcState.extraExpense = 0;
-    } else if (presetId === 'by-npd') {
-      calcState.inputCurrency = 'BYN';
-      calcState.coinId = 'nikolai-10r';
-      const scrap = getScrapInCurrency(getCoinDef('nikolai-10r'), 'BYN');
-      calcState.buyPrice = Math.round(scrap * 1.05);
-      calcState.sellPrice = Math.round(scrap * 1.22);
-      calcState.taxMode = 'npd_by';
-      calcState.taxRate = 10;
-      calcState.extraExpense = 0;
-    }
-
-    if (coinSelect) coinSelect.value = calcState.coinId;
-    if (customRow) customRow.hidden = calcState.coinId !== 'custom';
+    if (coinSelect) coinSelect.value = coinId;
+    if (customRow) customRow.hidden = coinId !== 'custom';
     if (buyEl) buyEl.value = calcState.buyPrice;
     if (sellEl) sellEl.value = calcState.sellPrice;
-    if (taxModeEl) taxModeEl.value = calcState.taxMode;
-    if (taxRateEl) {
-      taxRateEl.value = calcState.taxRate;
-      taxRateEl.disabled = calcState.taxMode === 'none';
-    }
-    if (expEl) expEl.value = calcState.extraExpense;
-    syncCurrencySymbols();
     updateOutputsAndTable();
   }
 
-  // Слушатели событий
   const coinSelect = container.querySelector('#calcCoinSelect');
   coinSelect?.addEventListener('change', () => {
     const prevBuy = Number(calcState.buyPrice) || 0;
@@ -741,14 +646,11 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
       const oldCurr = calcState.inputCurrency;
       calcState.buyPrice = roundInputAmount(convertFromUsd(convertToUsd(calcState.buyPrice, oldCurr), nextCurr), nextCurr);
       calcState.sellPrice = roundInputAmount(convertFromUsd(convertToUsd(calcState.sellPrice, oldCurr), nextCurr), nextCurr);
-      calcState.extraExpense = roundInputAmount(convertFromUsd(convertToUsd(calcState.extraExpense, oldCurr), nextCurr), nextCurr);
       calcState.inputCurrency = nextCurr;
       const buyEl = container.querySelector('#calcBuyInput');
       const sellEl = container.querySelector('#calcSellInput');
-      const expEl = container.querySelector('#calcExpenseInput');
       if (buyEl) buyEl.value = calcState.buyPrice;
       if (sellEl) sellEl.value = calcState.sellPrice;
-      if (expEl) expEl.value = calcState.extraExpense;
       syncCurrencySymbols();
       updateOutputsAndTable();
     });
@@ -804,40 +706,8 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
     });
   });
 
-  container.querySelector('#calcQuickCisBtn')?.addEventListener('click', (e) => {
-    const val = parseFloat(e.currentTarget.dataset.cisVal);
-    if (Number.isFinite(val) && val > 0) {
-      calcState.sellPrice = val;
-      const sellEl = container.querySelector('#calcSellInput');
-      if (sellEl) sellEl.value = val;
-      updateOutputsAndTable();
-    }
-  });
-
-  container.querySelector('#calcTaxModeSelect')?.addEventListener('change', (e) => {
-    const mode = e.target.value;
-    calcState.taxMode = mode;
-    calcState.taxRate = TAX_MODES[mode]?.defaultRate ?? 0;
-    const rateEl = container.querySelector('#calcTaxRateInput');
-    if (rateEl) {
-      rateEl.value = calcState.taxRate;
-      rateEl.disabled = mode === 'none';
-    }
-    updateOutputsAndTable();
-  });
-
-  container.querySelector('#calcTaxRateInput')?.addEventListener('input', (e) => {
-    calcState.taxRate = Math.max(0, Math.min(99, parseFloat(e.target.value) || 0));
-    updateOutputsAndTable();
-  });
-
-  container.querySelector('#calcExpenseInput')?.addEventListener('input', (e) => {
-    calcState.extraExpense = Math.max(0, parseFloat(e.target.value) || 0);
-    updateOutputsAndTable();
-  });
-
-  container.querySelector('#calcTargetNetInput')?.addEventListener('input', (e) => {
-    calcState.targetNetPct = Math.max(0, Math.min(200, parseFloat(e.target.value) || 0));
+  container.querySelector('#calcTargetInput')?.addEventListener('input', (e) => {
+    calcState.targetPct = Math.max(0, Math.min(200, parseFloat(e.target.value) || 0));
     updateOutputsAndTable();
   });
 
@@ -868,325 +738,358 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, onRate
   updateOutputsAndTable();
 }
 
-// === КОМПАКТНЫЙ ЛИПКИЙ КАЛЬКУЛЯТОР В ПРАВОЙ КОЛОНКЕ СТРАНИЦЫ МОНЕТЫ ===
+// === КОМПАКТНЫЙ ЛИПКИЙ КАЛЬКУЛЯТОР В ПРАВОЙ КОЛОНКЕ НА ВСЕХ СТРАНИЦАХ ===
 const stickyPrefs = {
+  selectedCatId: 'nikolai-10r',
+  lastNikolaiCatId: 'nikolai-10r',
   inputCurrency: 'BYN',
-  taxMode: 'turnover',
-  taxRate: 6,
-  extraExpense: 0,
-  targetNetPct: 5,
+  targetPct: 5,
   qty: 1,
+  mobileOpen: false,
 };
 
 const stickyCoinDeals = new Map();
 
-export function renderStickyCoinCalculator(container, { coin, cat, specs, cisAvgUsd, euAvgUsd, onRatesRefreshed } = {}) {
-  if (!container || !coin || !specs) return;
+export function renderStickyCoinCalculator(container, options = {}) {
+  if (!container) return;
+  const {
+    activeCatId = null,
+    coin = null,
+    cisAvgUsd = null,
+    euAvgUsd = null,
+    cisBreakdown = null,
+    getCategoryMarketStats = null,
+    onRatesRefreshed = null,
+  } = options;
 
-  const weightGr = Number(specs.weightGr) || 8.6;
-  const pureGoldGr = Number(specs.pureGoldGr) || (weightGr * 0.9);
-  const pureGoldOz = Number(specs.pureGoldOz) || (pureGoldGr / 31.1034768);
-  const coinDef = {
-    id: coin.id,
-    label: cat?.navLabel || specs.denomination || 'Монета',
-    short: `${cat?.navLabel || ''} ${coin.year || ''}`.trim(),
-    weightGr,
-    pureGoldGr,
-    pureGoldOz,
-  };
-
-  function getDealState() {
-    const curr = stickyPrefs.inputCurrency;
-    let saved = stickyCoinDeals.get(coin.id);
-    if (!saved) {
-      const scrap = getScrapInCurrency(coinDef, curr);
-      const buy = roundInputAmount(scrap * 1.08, curr);
-      let sell = roundInputAmount(scrap * 1.18, curr);
-      if (cisAvgUsd && cisAvgUsd > 0) {
-        const cisCurr = roundInputAmount(convertFromUsd(cisAvgUsd, curr), curr);
-        if (cisCurr >= buy * 1.03) sell = cisCurr;
-      }
-      saved = { curr, buyPrice: buy, sellPrice: sell };
-      stickyCoinDeals.set(coin.id, saved);
-    } else if (saved.curr !== curr) {
-      saved.buyPrice = roundInputAmount(convertFromUsd(convertToUsd(saved.buyPrice, saved.curr), curr), curr);
-      saved.sellPrice = roundInputAmount(convertFromUsd(convertToUsd(saved.sellPrice, saved.curr), curr), curr);
-      saved.curr = curr;
-    }
-    return saved;
+  if (activeCatId && CALC_COINS.some((c) => c.id === activeCatId)) {
+    stickyPrefs.selectedCatId = activeCatId;
+    if (activeCatId !== 'chervonets') stickyPrefs.lastNikolaiCatId = activeCatId;
   }
 
-  const dealState = getDealState();
-  const rate900 = getEffectiveBsdm900();
-  const scrapByn = weightGr * rate900;
-  const bsdm = getBsdmState();
-  const asOfText = bsdm.asOf ? formatDateRuShort(bsdm.asOf) : '—';
-  const sym = getCurrencySymbol(stickyPrefs.inputCurrency);
+  function renderWidget() {
+    const selectedId = stickyPrefs.selectedCatId || 'nikolai-10r';
+    const isSower = selectedId === 'chervonets';
+    const coinDef = CALC_COINS.find((c) => c.id === selectedId) || CALC_COINS[1];
 
-  container.innerHTML = `
-    <div class="sticky-calc-card">
-      <div class="sticky-calc-head">
-        <div>
-          <h3 class="sticky-calc-title">Калькулятор закупа (РБ)</h3>
-          <div class="sticky-calc-sub">${escapeHtml(coinDef.label)} · ${fmtNum(weightGr, weightGr % 1 === 0 ? 1 : 2)} г (900)</div>
-        </div>
-        <div class="sticky-calc-head-actions">
-          <button type="button" class="sticky-icon-btn" id="stickyCalcRefreshBtn" title="Обновить курс bsdm.by и валют">↻</button>
-          <a href="#/calculator" class="sticky-full-link" title="Открыть полный калькулятор со сводной таблицей">Полный ↗</a>
-        </div>
-      </div>
+    const matchesPageCoin = Boolean(coin && coin.categoryId === selectedId);
+    const catMkt = typeof getCategoryMarketStats === 'function' ? getCategoryMarketStats(selectedId) : null;
+    const effCisBreakdown = matchesPageCoin && cisBreakdown ? cisBreakdown : (catMkt?.cisBreakdown || { raw: {}, ru: {}, intl: {} });
+    const effEuAvg = matchesPageCoin && euAvgUsd ? euAvgUsd : (catMkt?.euAvgUsd || null);
+    const effRawAvg = effCisBreakdown.raw?.avgUsd || null;
+    const effCisFallback = matchesPageCoin && cisAvgUsd ? cisAvgUsd : (catMkt?.cisAvgUsd || null);
+    const dealKey = matchesPageCoin ? `coin:${coin.id}` : `cat:${selectedId}`;
 
-      <div class="sticky-bsdm-strip">
-        <div>
-          <span class="sticky-bsdm-k">Лом 900 (<a href="https://bsdm.by/prejskurant/" target="_blank" rel="noopener">bsdm.by</a>)</span>
-          <strong>${fmtNum(rate900, 2)} BYN/г</strong>
-        </div>
-        <div class="sticky-bsdm-right">
-          <span class="sticky-bsdm-k">Монета · ${escapeHtml(asOfText)}</span>
-          <strong>${formatMoney(scrapByn, 'BYN')}</strong>
-        </div>
-      </div>
+    function getDealState() {
+      const curr = stickyPrefs.inputCurrency;
+      let saved = stickyCoinDeals.get(dealKey);
+      if (!saved) {
+        const scrap = getScrapInCurrency(coinDef, curr);
+        const buy = roundInputAmount(scrap * 1.08, curr);
+        let sell = roundInputAmount(scrap * 1.18, curr);
+        const defaultSellRef = effRawAvg || effCisFallback;
+        if (defaultSellRef && defaultSellRef > 0) {
+          const refCurr = roundInputAmount(convertFromUsd(defaultSellRef, curr), curr);
+          if (refCurr >= buy * 1.03) sell = refCurr;
+        }
+        saved = { curr, buyPrice: buy, sellPrice: sell };
+        stickyCoinDeals.set(dealKey, saved);
+      } else if (saved.curr !== curr) {
+        saved.buyPrice = roundInputAmount(convertFromUsd(convertToUsd(saved.buyPrice, saved.curr), curr), curr);
+        saved.sellPrice = roundInputAmount(convertFromUsd(convertToUsd(saved.sellPrice, saved.curr), curr), curr);
+        saved.curr = curr;
+      }
+      return saved;
+    }
 
-      <div class="sticky-row-curr-qty">
-        <div class="calc-curr-toggle sticky-curr-toggle" role="group" aria-label="Валюта">
-          <button type="button" class="calc-curr-btn ${stickyPrefs.inputCurrency === 'BYN' ? 'active' : ''}" data-scurr="BYN">BYN</button>
-          <button type="button" class="calc-curr-btn ${stickyPrefs.inputCurrency === 'RUB' ? 'active' : ''}" data-scurr="RUB">₽</button>
-          <button type="button" class="calc-curr-btn ${stickyPrefs.inputCurrency === 'USD' ? 'active' : ''}" data-scurr="USD">$</button>
-        </div>
-        <div class="sticky-qty-wrap">
-          <label for="stickyQtyInput">Шт.</label>
-          <input type="number" id="stickyQtyInput" min="1" step="1" value="${stickyPrefs.qty}">
-        </div>
-      </div>
+    const dealState = getDealState();
+    const rate900 = getEffectiveBsdm900();
+    const scrapByn = coinDef.weightGr * rate900;
+    const bsdm = getBsdmState();
+    const asOfText = bsdm.asOf ? formatDateRuShort(bsdm.asOf) : '—';
+    const sym = getCurrencySymbol(stickyPrefs.inputCurrency);
 
-      <div class="sticky-field">
-        <label for="stickyBuyInput">Закуп за 1 шт. (<span class="sc-sym">${sym}</span>)</label>
-        <input type="number" id="stickyBuyInput" min="0" step="any" value="${dealState.buyPrice}">
-        <div class="sticky-pills">
-          <button type="button" class="sticky-pill" data-sbuy="1">Лом</button>
-          <button type="button" class="sticky-pill" data-sbuy="1.05">+5%</button>
-          <button type="button" class="sticky-pill" data-sbuy="1.10">+10%</button>
-          <button type="button" class="sticky-pill" data-sbuy="1.15">+15%</button>
-        </div>
-      </div>
+    const denomHtml = isSower
+      ? `<button type="button" class="sticky-denom-btn active" data-sdenom="chervonets">Червонец 10 руб. · 8,6 г (900)</button>`
+      : NIKOLAI_DENOMS.map((d) => (
+        `<button type="button" class="sticky-denom-btn ${selectedId === d.id ? 'active' : ''}" data-sdenom="${d.id}">${escapeHtml(d.short)}</button>`
+      )).join('');
 
-      <div class="sticky-field">
-        <label for="stickySellInput">Продажа за 1 шт. (<span class="sc-sym">${sym}</span>)</label>
-        <input type="number" id="stickySellInput" min="0" step="any" value="${dealState.sellPrice}">
-        <div class="sticky-pills">
-          <button type="button" class="sticky-pill" data-ssell="1.08">+8%</button>
-          <button type="button" class="sticky-pill" data-ssell="1.10">+10%</button>
-          <button type="button" class="sticky-pill" data-ssell="1.15">+15%</button>
-          ${cisAvgUsd && cisAvgUsd > 0 ? `<button type="button" class="sticky-pill sticky-pill-cis" id="stickyCisBtn">Ср. СНГ</button>` : ''}
-        </div>
-      </div>
+    const cisSegButtonsHtml = CIS_SEGMENTS.map((seg) => {
+      const d = effCisBreakdown[seg.key];
+      if (!d || !d.avgUsd || d.avgUsd <= 0) return '';
+      const val = roundInputAmount(convertFromUsd(d.avgUsd, stickyPrefs.inputCurrency), stickyPrefs.inputCurrency);
+      return `<button type="button" class="sticky-pill sticky-pill-cis" data-scis-val="${val}" title="Средняя СНГ (${seg.label}): ${formatMoney(val, stickyPrefs.inputCurrency)}">${escapeHtml(seg.label)}</button>`;
+    }).filter(Boolean).join('');
 
-      <div class="sticky-row-tax">
-        <div class="sticky-field">
-          <label for="stickyTaxMode">Налог</label>
-          <select id="stickyTaxMode">
-            <option value="turnover" ${stickyPrefs.taxMode === 'turnover' ? 'selected' : ''}>УСН (с выручки)</option>
-            <option value="npd_by" ${stickyPrefs.taxMode === 'npd_by' ? 'selected' : ''}>НПД РБ (10%)</option>
-            <option value="profit" ${stickyPrefs.taxMode === 'profit' ? 'selected' : ''}>С прибыли</option>
-            <option value="none" ${stickyPrefs.taxMode === 'none' ? 'selected' : ''}>Без налога</option>
-          </select>
-        </div>
-        <div class="sticky-field">
-          <label for="stickyTaxRate">%</label>
-          <input type="number" id="stickyTaxRate" min="0" max="99" step="0.5" value="${stickyPrefs.taxRate}" ${stickyPrefs.taxMode === 'none' ? 'disabled' : ''}>
-        </div>
-        <div class="sticky-field">
-          <label for="stickyExpInput">Расх.</label>
-          <input type="number" id="stickyExpInput" min="0" step="any" value="${stickyPrefs.extraExpense}">
-        </div>
-      </div>
+    container.innerHTML = `
+      <div class="sticky-calc-card ${stickyPrefs.mobileOpen ? 'is-open' : ''}">
+        <button type="button" class="sticky-mobile-toggle" id="stickyMobileToggle" aria-expanded="${stickyPrefs.mobileOpen ? 'true' : 'false'}">
+          <span class="sticky-mobile-title">Калькулятор закупа (РБ) · <strong>${fmtNum(rate900, 2)} BYN/г</strong></span>
+          <span class="sticky-mobile-chev">${stickyPrefs.mobileOpen ? '▲' : '▼'}</span>
+        </button>
 
-      <div id="stickyCalcOut"></div>
-    </div>
-  `;
+        <div class="sticky-calc-body">
+          <div class="sticky-calc-head">
+            <div>
+              <h3 class="sticky-calc-title">Калькулятор закупа (РБ)</h3>
+              <div class="sticky-calc-sub">${escapeHtml(coinDef.label)} · ${fmtNum(coinDef.weightGr, coinDef.weightGr % 1 === 0 ? 1 : 2)} г (900)</div>
+            </div>
+            <div class="sticky-calc-head-actions">
+              <button type="button" class="sticky-icon-btn" id="stickyCalcRefreshBtn" title="Обновить курс bsdm.by и валют">↻</button>
+              <a href="#/calculator" class="sticky-full-link" title="Открыть полный калькулятор со сводной таблицей">Полный ↗</a>
+            </div>
+          </div>
 
-  function updateStickyOut() {
-    const curr = stickyPrefs.inputCurrency;
-    const qty = Math.max(1, Math.round(Number(stickyPrefs.qty) || 1));
-    const buy = Math.max(0, Number(dealState.buyPrice) || 0);
-    const sell = Math.max(0, Number(dealState.sellPrice) || 0);
-    const expense = Math.max(0, Number(stickyPrefs.extraExpense) || 0);
-    const taxMode = stickyPrefs.taxMode;
-    const taxRate = taxMode === 'none' ? 0 : Math.max(0, Math.min(99, Number(stickyPrefs.taxRate) || 0));
-    const targetNetPct = stickyPrefs.targetNetPct || 5;
+          <div class="sticky-selector-block">
+            <div class="sticky-type-toggle" role="group" aria-label="Вид монеты">
+              <button type="button" class="sticky-type-btn ${!isSower ? 'active' : ''}" data-stype="nikolai">Николай II</button>
+              <button type="button" class="sticky-type-btn ${isSower ? 'active' : ''}" data-stype="chervonets">Сеятель (СССР)</button>
+            </div>
+            <div class="sticky-denom-pills ${isSower ? 'is-single' : ''}" role="group" aria-label="Номинал">
+              ${denomHtml}
+            </div>
+          </div>
 
-    const scrapCurr = getScrapInCurrency(coinDef, curr);
-    const prem = buy - scrapCurr;
-    const premPct = scrapCurr > 0 ? (prem / scrapCurr) * 100 : 0;
+          <div class="sticky-bsdm-strip">
+            <div>
+              <span class="sticky-bsdm-k">Лом 900 (<a href="https://bsdm.by/prejskurant/" target="_blank" rel="noopener">bsdm.by</a>)</span>
+              <strong>${fmtNum(rate900, 2)} BYN/г</strong>
+            </div>
+            <div class="sticky-bsdm-right">
+              <span class="sticky-bsdm-k">Монета · ${escapeHtml(asOfText)}</span>
+              <strong>${formatMoney(scrapByn, 'BYN')}</strong>
+            </div>
+          </div>
 
-    const deal = computeDeal({ buy, sell, expense, taxMode, taxRate, targetNetPct });
+          <div class="sticky-row-curr-qty">
+            <div class="calc-curr-toggle sticky-curr-toggle" role="group" aria-label="Валюта">
+              <button type="button" class="calc-curr-btn ${stickyPrefs.inputCurrency === 'BYN' ? 'active' : ''}" data-scurr="BYN">BYN</button>
+              <button type="button" class="calc-curr-btn ${stickyPrefs.inputCurrency === 'USD' ? 'active' : ''}" data-scurr="USD">$</button>
+              <button type="button" class="calc-curr-btn ${stickyPrefs.inputCurrency === 'RUB' ? 'active' : ''}" data-scurr="RUB">₽</button>
+            </div>
+            <div class="sticky-qty-wrap">
+              <label for="stickyQtyInput">Шт.</label>
+              <input type="number" id="stickyQtyInput" min="1" step="1" value="${stickyPrefs.qty}">
+            </div>
+          </div>
 
-    let cls = 'is-negative';
-    if (deal.net > 0 && deal.roiPct >= 2) cls = 'is-positive';
-    else if (deal.net > 0) cls = 'is-warn';
+          <div class="sticky-field">
+            <label for="stickyBuyInput">Закуп за 1 шт. (<span class="sc-sym">${sym}</span>)</label>
+            <input type="number" id="stickyBuyInput" min="0" step="any" value="${dealState.buyPrice}">
+            <div class="sticky-pills">
+              <button type="button" class="sticky-pill" data-sbuy="1">Лом</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.05">+5%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.10">+10%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.15">+15%</button>
+            </div>
+          </div>
 
-    const otherCurrs = ['BYN', 'USD', 'RUB'].filter((c) => c !== curr);
-    const otherLine = otherCurrs.map((c) => {
-      const v = convertFromUsd(convertToUsd(deal.net, curr), c);
-      return `${fmtSignedMoney(v, c)}`;
-    }).join(' · ');
+          <div class="sticky-field">
+            <label for="stickySellInput">Продажа за 1 шт. (<span class="sc-sym">${sym}</span>)</label>
+            <input type="number" id="stickySellInput" min="0" step="any" value="${dealState.sellPrice}">
+            <div class="sticky-pills">
+              <button type="button" class="sticky-pill" data-ssell="1.05">+5%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.10">+10%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.15">+15%</button>
+            </div>
+            ${cisSegButtonsHtml ? `<div class="sticky-pills sticky-pills-cis">${cisSegButtonsHtml}</div>` : ''}
+          </div>
 
-    const euLine = euAvgUsd && euAvgUsd > 0 ? `EU: ${formatMoney(convertFromUsd(euAvgUsd, curr), curr)}` : '';
-    const cisLine = cisAvgUsd && cisAvgUsd > 0 ? `СНГ: ${formatMoney(convertFromUsd(cisAvgUsd, curr), curr)}` : '';
-    const marketLine = [cisLine, euLine].filter(Boolean).join(' · ');
-
-    const outEl = container.querySelector('#stickyCalcOut');
-    if (!outEl) return;
-    outEl.innerHTML = `
-      <div class="sticky-profit-box ${cls}">
-        <div class="sticky-profit-top">
-          <span>Чистая прибыль (1 шт.)</span>
-          <strong>ROI ${deal.roiPct >= 0 ? '+' : ''}${fmtNum(deal.roiPct, 1)}%</strong>
-        </div>
-        <div class="sticky-profit-val">${fmtSignedMoney(deal.net, curr)}</div>
-        <div class="sticky-profit-sub">${otherLine}</div>
-        ${qty > 1 ? `<div class="sticky-batch-line">За ${qty} шт.: <strong>${fmtSignedMoney(deal.net * qty, curr)}</strong> (закуп ${formatMoney(buy * qty, curr)})</div>` : ''}
-      </div>
-
-      <div class="sticky-rows">
-        <div class="sticky-row">
-          <span>К лому bsdm.by</span>
-          <strong class="${prem <= 0 ? 'txt-green' : ''}">${fmtSignedMoney(prem, curr)} <small>(${premPct >= 0 ? '+' : ''}${fmtNum(premPct, 1)}%)</small></strong>
-        </div>
-        <div class="sticky-row">
-          <span>Грязная маржа</span>
-          <strong>${fmtSignedMoney(deal.gross, curr)} <small>(${deal.grossPct >= 0 ? '+' : ''}${fmtNum(deal.grossPct, 1)}%)</small></strong>
-        </div>
-        <div class="sticky-row">
-          <span>Налог${taxMode === 'none' ? '' : ` (${fmtNum(taxRate, taxRate % 1 === 0 ? 0 : 1)}%)`}</span>
-          <strong class="txt-muted-dark">−${formatMoney(deal.tax, curr)}</strong>
+          <div id="stickyCalcOut"></div>
         </div>
       </div>
-
-      <div class="sticky-guards">
-        <div class="sticky-guard">
-          <span>Продажа в 0</span>
-          <strong>${Number.isFinite(deal.breakEvenSell) ? formatMoney(deal.breakEvenSell, curr) : '—'}</strong>
-        </div>
-        <div class="sticky-guard">
-          <span>Макс. закуп (+${targetNetPct}%)</span>
-          <strong>${formatMoney(deal.maxBuy, curr)}</strong>
-        </div>
-      </div>
-
-      ${marketLine ? `<div class="sticky-mkt-note">${marketLine}</div>` : ''}
     `;
+
+    function updateStickyOut() {
+      const curr = stickyPrefs.inputCurrency;
+      const qty = Math.max(1, Math.round(Number(stickyPrefs.qty) || 1));
+      const buy = Math.max(0, Number(dealState.buyPrice) || 0);
+      const sell = Math.max(0, Number(dealState.sellPrice) || 0);
+      const targetPct = stickyPrefs.targetPct || 5;
+
+      const scrapCurr = getScrapInCurrency(coinDef, curr);
+      const prem = buy - scrapCurr;
+      const premPct = scrapCurr > 0 ? (prem / scrapCurr) * 100 : 0;
+
+      const deal = computeSimpleDeal({ buy, sell, targetPct });
+
+      let cls = 'is-negative';
+      if (deal.profit > 0 && deal.roiPct >= 2) cls = 'is-positive';
+      else if (deal.profit > 0) cls = 'is-warn';
+
+      const otherCurrs = ['BYN', 'USD', 'RUB'].filter((c) => c !== curr);
+      const otherLine = otherCurrs.map((c) => {
+        const v = convertFromUsd(convertToUsd(deal.profit, curr), c);
+        return fmtSignedMoney(v, c);
+      }).join(' · ');
+
+      const segNotes = [];
+      if (effCisBreakdown.raw?.avgUsd) segNotes.push(`Голая: ${formatMoney(convertFromUsd(effCisBreakdown.raw.avgUsd, curr), curr)}`);
+      if (effCisBreakdown.ru?.avgUsd) segNotes.push(`РФ: ${formatMoney(convertFromUsd(effCisBreakdown.ru.avgUsd, curr), curr)}`);
+      if (effCisBreakdown.intl?.avgUsd) segNotes.push(`NGC: ${formatMoney(convertFromUsd(effCisBreakdown.intl.avgUsd, curr), curr)}`);
+      if (!segNotes.length && effEuAvg) segNotes.push(`EU: ${formatMoney(convertFromUsd(effEuAvg, curr), curr)}`);
+
+      const outEl = container.querySelector('#stickyCalcOut');
+      if (!outEl) return;
+      outEl.innerHTML = `
+        <div class="sticky-profit-box ${cls}">
+          <div class="sticky-profit-top">
+            <span>Прибыль (1 шт.)</span>
+            <strong>ROI ${deal.roiPct >= 0 ? '+' : ''}${fmtNum(deal.roiPct, 1)}%</strong>
+          </div>
+          <div class="sticky-profit-val">${fmtSignedMoney(deal.profit, curr)}</div>
+          <div class="sticky-profit-sub">${otherLine}</div>
+          ${qty > 1 ? `<div class="sticky-batch-line">За ${qty} шт.: <strong>${fmtSignedMoney(deal.profit * qty, curr)}</strong> (закуп ${formatMoney(buy * qty, curr)})</div>` : ''}
+        </div>
+
+        <div class="sticky-rows">
+          <div class="sticky-row">
+            <span>К лому bsdm.by</span>
+            <strong class="${prem <= 0 ? 'txt-green' : ''}">${fmtSignedMoney(prem, curr)} <small>(${premPct >= 0 ? '+' : ''}${fmtNum(premPct, 1)}%)</small></strong>
+          </div>
+          <div class="sticky-row">
+            <span>Макс. закуп (+${targetPct}%)</span>
+            <strong>${formatMoney(deal.maxBuy, curr)}</strong>
+          </div>
+        </div>
+
+        ${segNotes.length ? `<div class="sticky-mkt-note">${segNotes.join(' · ')}</div>` : ''}
+      `;
+    }
+
+    container.querySelector('#stickyMobileToggle')?.addEventListener('click', () => {
+      stickyPrefs.mobileOpen = !stickyPrefs.mobileOpen;
+      const card = container.querySelector('.sticky-calc-card');
+      const btn = container.querySelector('#stickyMobileToggle');
+      const chev = container.querySelector('.sticky-mobile-chev');
+      if (card) card.classList.toggle('is-open', stickyPrefs.mobileOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(stickyPrefs.mobileOpen));
+      if (chev) chev.textContent = stickyPrefs.mobileOpen ? '▲' : '▼';
+    });
+
+    container.querySelectorAll('[data-stype]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const type = btn.dataset.stype;
+        if (type === 'chervonets') {
+          if (stickyPrefs.selectedCatId === 'chervonets') return;
+          stickyPrefs.selectedCatId = 'chervonets';
+        } else {
+          if (stickyPrefs.selectedCatId !== 'chervonets') return;
+          stickyPrefs.selectedCatId = stickyPrefs.lastNikolaiCatId || 'nikolai-10r';
+        }
+        renderWidget();
+      });
+    });
+
+    container.querySelectorAll('[data-sdenom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.sdenom;
+        if (!id || id === stickyPrefs.selectedCatId) return;
+        stickyPrefs.selectedCatId = id;
+        if (id !== 'chervonets') stickyPrefs.lastNikolaiCatId = id;
+        renderWidget();
+      });
+    });
+
+    container.querySelectorAll('[data-scurr]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.scurr;
+        if (!next || next === stickyPrefs.inputCurrency) return;
+        const old = stickyPrefs.inputCurrency;
+        dealState.buyPrice = roundInputAmount(convertFromUsd(convertToUsd(dealState.buyPrice, old), next), next);
+        dealState.sellPrice = roundInputAmount(convertFromUsd(convertToUsd(dealState.sellPrice, old), next), next);
+        dealState.curr = next;
+        stickyPrefs.inputCurrency = next;
+
+        container.querySelectorAll('[data-scurr]').forEach((b) => b.classList.toggle('active', b.dataset.scurr === next));
+        container.querySelectorAll('.sc-sym').forEach((s) => { s.textContent = getCurrencySymbol(next); });
+        const buyEl = container.querySelector('#stickyBuyInput');
+        const sellEl = container.querySelector('#stickySellInput');
+        if (buyEl) buyEl.value = dealState.buyPrice;
+        if (sellEl) sellEl.value = dealState.sellPrice;
+        // Обновляем data-scis-val под новую валюту
+        container.querySelectorAll('[data-scis-val]').forEach((b, idx) => {
+          const segKey = CIS_SEGMENTS.filter((s) => effCisBreakdown[s.key]?.avgUsd > 0)[idx]?.key;
+          if (segKey && effCisBreakdown[segKey]?.avgUsd) {
+            const v = roundInputAmount(convertFromUsd(effCisBreakdown[segKey].avgUsd, next), next);
+            b.dataset.scisVal = String(v);
+            b.title = `Средняя СНГ (${CIS_SEGMENTS.find((s) => s.key === segKey).label}): ${formatMoney(v, next)}`;
+          }
+        });
+        updateStickyOut();
+      });
+    });
+
+    container.querySelector('#stickyQtyInput')?.addEventListener('input', (e) => {
+      stickyPrefs.qty = Math.max(1, parseInt(e.target.value, 10) || 1);
+      updateStickyOut();
+    });
+
+    container.querySelector('#stickyBuyInput')?.addEventListener('input', (e) => {
+      dealState.buyPrice = Math.max(0, parseFloat(e.target.value) || 0);
+      updateStickyOut();
+    });
+
+    container.querySelector('#stickySellInput')?.addEventListener('input', (e) => {
+      dealState.sellPrice = Math.max(0, parseFloat(e.target.value) || 0);
+      updateStickyOut();
+    });
+
+    container.querySelectorAll('[data-sbuy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mult = parseFloat(btn.dataset.sbuy) || 1;
+        const scrap = getScrapInCurrency(coinDef, stickyPrefs.inputCurrency);
+        dealState.buyPrice = roundInputAmount(scrap * mult, stickyPrefs.inputCurrency);
+        const el = container.querySelector('#stickyBuyInput');
+        if (el) el.value = dealState.buyPrice;
+        updateStickyOut();
+      });
+    });
+
+    container.querySelectorAll('[data-ssell]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mult = parseFloat(btn.dataset.ssell) || 1.1;
+        dealState.sellPrice = roundInputAmount(dealState.buyPrice * mult, stickyPrefs.inputCurrency);
+        const el = container.querySelector('#stickySellInput');
+        if (el) el.value = dealState.sellPrice;
+        updateStickyOut();
+      });
+    });
+
+    container.querySelectorAll('[data-scis-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = parseFloat(btn.dataset.scisVal);
+        if (Number.isFinite(val) && val > 0) {
+          dealState.sellPrice = val;
+          const el = container.querySelector('#stickySellInput');
+          if (el) el.value = val;
+          updateStickyOut();
+        }
+      });
+    });
+
+    const refreshBtn = container.querySelector('#stickyCalcRefreshBtn');
+    refreshBtn?.addEventListener('click', async () => {
+      refreshBtn.disabled = true;
+      refreshBtn.classList.add('spinning');
+      try {
+        await loadRates(true);
+        if (typeof onRatesRefreshed === 'function') {
+          onRatesRefreshed();
+        } else {
+          renderWidget();
+        }
+      } finally {
+        if (document.body.contains(refreshBtn)) {
+          refreshBtn.disabled = false;
+          refreshBtn.classList.remove('spinning');
+        }
+      }
+    });
+
+    updateStickyOut();
   }
 
-  // Слушатели событий
-  container.querySelectorAll('[data-scurr]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const next = btn.dataset.scurr;
-      if (!next || next === stickyPrefs.inputCurrency) return;
-      const old = stickyPrefs.inputCurrency;
-      dealState.buyPrice = roundInputAmount(convertFromUsd(convertToUsd(dealState.buyPrice, old), next), next);
-      dealState.sellPrice = roundInputAmount(convertFromUsd(convertToUsd(dealState.sellPrice, old), next), next);
-      dealState.curr = next;
-      stickyPrefs.extraExpense = roundInputAmount(convertFromUsd(convertToUsd(stickyPrefs.extraExpense, old), next), next);
-      stickyPrefs.inputCurrency = next;
-
-      container.querySelectorAll('[data-scurr]').forEach((b) => b.classList.toggle('active', b.dataset.scurr === next));
-      container.querySelectorAll('.sc-sym').forEach((s) => { s.textContent = getCurrencySymbol(next); });
-      const buyEl = container.querySelector('#stickyBuyInput');
-      const sellEl = container.querySelector('#stickySellInput');
-      const expEl = container.querySelector('#stickyExpInput');
-      if (buyEl) buyEl.value = dealState.buyPrice;
-      if (sellEl) sellEl.value = dealState.sellPrice;
-      if (expEl) expEl.value = stickyPrefs.extraExpense;
-      updateStickyOut();
-    });
-  });
-
-  container.querySelector('#stickyQtyInput')?.addEventListener('input', (e) => {
-    stickyPrefs.qty = Math.max(1, parseInt(e.target.value, 10) || 1);
-    updateStickyOut();
-  });
-
-  container.querySelector('#stickyBuyInput')?.addEventListener('input', (e) => {
-    dealState.buyPrice = Math.max(0, parseFloat(e.target.value) || 0);
-    updateStickyOut();
-  });
-
-  container.querySelector('#stickySellInput')?.addEventListener('input', (e) => {
-    dealState.sellPrice = Math.max(0, parseFloat(e.target.value) || 0);
-    updateStickyOut();
-  });
-
-  container.querySelectorAll('[data-sbuy]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const mult = parseFloat(btn.dataset.sbuy) || 1;
-      const scrap = getScrapInCurrency(coinDef, stickyPrefs.inputCurrency);
-      dealState.buyPrice = roundInputAmount(scrap * mult, stickyPrefs.inputCurrency);
-      const el = container.querySelector('#stickyBuyInput');
-      if (el) el.value = dealState.buyPrice;
-      updateStickyOut();
-    });
-  });
-
-  container.querySelectorAll('[data-ssell]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const mult = parseFloat(btn.dataset.ssell) || 1.1;
-      dealState.sellPrice = roundInputAmount(dealState.buyPrice * mult, stickyPrefs.inputCurrency);
-      const el = container.querySelector('#stickySellInput');
-      if (el) el.value = dealState.sellPrice;
-      updateStickyOut();
-    });
-  });
-
-  container.querySelector('#stickyCisBtn')?.addEventListener('click', () => {
-    if (!cisAvgUsd || cisAvgUsd <= 0) return;
-    dealState.sellPrice = roundInputAmount(convertFromUsd(cisAvgUsd, stickyPrefs.inputCurrency), stickyPrefs.inputCurrency);
-    const el = container.querySelector('#stickySellInput');
-    if (el) el.value = dealState.sellPrice;
-    updateStickyOut();
-  });
-
-  container.querySelector('#stickyTaxMode')?.addEventListener('change', (e) => {
-    const mode = e.target.value;
-    stickyPrefs.taxMode = mode;
-    stickyPrefs.taxRate = TAX_MODES[mode]?.defaultRate ?? 0;
-    const rateEl = container.querySelector('#stickyTaxRate');
-    if (rateEl) {
-      rateEl.value = stickyPrefs.taxRate;
-      rateEl.disabled = mode === 'none';
-    }
-    updateStickyOut();
-  });
-
-  container.querySelector('#stickyTaxRate')?.addEventListener('input', (e) => {
-    stickyPrefs.taxRate = Math.max(0, Math.min(99, parseFloat(e.target.value) || 0));
-    updateStickyOut();
-  });
-
-  container.querySelector('#stickyExpInput')?.addEventListener('input', (e) => {
-    stickyPrefs.extraExpense = Math.max(0, parseFloat(e.target.value) || 0);
-    updateStickyOut();
-  });
-
-  const refreshBtn = container.querySelector('#stickyCalcRefreshBtn');
-  refreshBtn?.addEventListener('click', async () => {
-    refreshBtn.disabled = true;
-    refreshBtn.classList.add('spinning');
-    try {
-      await loadRates(true);
-      if (typeof onRatesRefreshed === 'function') {
-        onRatesRefreshed();
-      } else {
-        updateStickyOut();
-      }
-    } finally {
-      if (document.body.contains(refreshBtn)) {
-        refreshBtn.disabled = false;
-        refreshBtn.classList.remove('spinning');
-      }
-    }
-  });
-
-  updateStickyOut();
+  renderWidget();
 }
-

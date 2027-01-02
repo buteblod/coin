@@ -200,11 +200,16 @@ function getCategoryMarketStats(catId) {
   const catCoins = getCoinsByCategory(catId);
   const cisPrices = [];
   const euPrices = [];
+  const buckets = { intl: [], ru: [], raw: [] };
   catCoins.forEach((coin) => {
     const cSales = appState.cisSalesByCoin.get(coin.id) || [];
     cSales.forEach((s) => {
       const val = getEffectiveUsd(s, true);
-      if (typeof val === 'number' && val > 0) cisPrices.push(val);
+      if (typeof val === 'number' && val > 0) {
+        cisPrices.push(val);
+        const grp = s.slabGroup || classifySlabGroup(s.grader);
+        if (buckets[grp]) buckets[grp].push(val);
+      }
     });
     const eSales = appState.euSalesByCoin.get(coin.id) || [];
     eSales.forEach((s) => {
@@ -212,9 +217,18 @@ function getCategoryMarketStats(catId) {
       if (typeof val === 'number' && val > 0) euPrices.push(val);
     });
   });
+  const summarize = (arr) => ({
+    count: arr.length,
+    avgUsd: arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null,
+  });
   return {
     cisAvgUsd: cisPrices.length ? cisPrices.reduce((a, b) => a + b, 0) / cisPrices.length : null,
     cisCount: cisPrices.length,
+    cisBreakdown: {
+      intl: summarize(buckets.intl),
+      ru: summarize(buckets.ru),
+      raw: summarize(buckets.raw),
+    },
     euAvgUsd: euPrices.length ? euPrices.reduce((a, b) => a + b, 0) / euPrices.length : null,
     euCount: euPrices.length,
   };
@@ -536,6 +550,29 @@ function formatMetalMultiCurrency(specs) {
   return { html, title };
 }
 
+function renderGlobalStickyCalculator({ activeCatId = null, coin = null, cisAvgUsd = null, euAvgUsd = null, cisBreakdown = null } = {}) {
+  const aside = document.getElementById('globalStickyAside');
+  const calcEl = document.getElementById('globalStickyCalc');
+  if (!aside || !calcEl) return;
+  if (appState.currentView === 'calculator') {
+    aside.hidden = true;
+    return;
+  }
+  aside.hidden = false;
+  renderStickyCoinCalculator(calcEl, {
+    activeCatId,
+    coin,
+    cisAvgUsd,
+    euAvgUsd,
+    cisBreakdown,
+    getCategoryMarketStats,
+    onRatesRefreshed: () => {
+      renderTopbarMeta();
+      route();
+    },
+  });
+}
+
 function renderHomePage() {
   destroyChart();
   appState.currentView = 'home';
@@ -611,7 +648,6 @@ function renderHomePage() {
       : 'Два рынка рядом: <strong>EU</strong> — Европа (аукционы, с комиссией) и <strong>СНГ</strong> — Мешок (цена на руки, 2026)');
 
   const content = document.getElementById('appContent');
-  content.classList.remove('content-with-aside');
   content.innerHTML = `
     <div class="home-header">
       <div>
@@ -639,6 +675,7 @@ function renderHomePage() {
     });
   });
 
+  renderGlobalStickyCalculator({ activeCatId: null });
   document.title = 'Каталог золотых монет: Николай II и Червонец РСФСР/СССР';
 }
 
@@ -723,7 +760,6 @@ function renderCategoryPage(categoryId) {
   }).join('');
 
   const content = document.getElementById('appContent');
-  content.classList.remove('content-with-aside');
   content.innerHTML = `
     <h1 class="page-title">${escapeHtml(cat.title)}</h1>
 
@@ -771,6 +807,7 @@ function renderCategoryPage(categoryId) {
     });
   });
 
+  renderGlobalStickyCalculator({ activeCatId: cat.id });
   document.title = `${cat.title} — Каталог золотых монет`;
 }
 
@@ -892,13 +929,10 @@ function renderCoinPage(coinId, keepFilters = false) {
   const cisTotalCount = cisSales.length;
 
   const content = document.getElementById('appContent');
-  content.classList.add('content-with-aside');
   content.innerHTML = `
     <h1 class="page-title">${escapeHtml(title)}</h1>
 
-    <div class="coin-page-layout">
-      <div class="coin-page-main">
-        <section class="card coin-detail-top">
+    <section class="card coin-detail-top">
       <div class="coin-detail-pair">
         <img src="${images.obv}" alt="${escapeHtml(title)} — аверс" />
         <img src="${images.rev}" alt="${escapeHtml(title)} — реверс" />
@@ -951,12 +985,7 @@ function renderCoinPage(coinId, keepFilters = false) {
       </div>
 
       <div id="marketTabBody"></div>
-        </section>
-      </div>
-      <aside class="coin-page-aside" aria-label="Калькулятор закупа (Беларусь)">
-        <div id="coinStickyCalc"></div>
-      </aside>
-    </div>
+    </section>
   `;
 
   content.querySelectorAll('.market-tab').forEach((btn) => {
@@ -970,22 +999,16 @@ function renderCoinPage(coinId, keepFilters = false) {
 
   renderMarketTabBody(coin, specs, euSales, cisSales, market, useEuMarket);
 
-  const stickyEl = document.getElementById('coinStickyCalc');
-  if (stickyEl) {
-    const cisStats = getCisCoinStats(coin.id, true);
-    const euStats = getEuCoinStats(coin.id, true);
-    renderStickyCoinCalculator(stickyEl, {
-      coin,
-      cat,
-      specs,
-      cisAvgUsd: cisStats.avgUsd,
-      euAvgUsd: euStats.avgUsd,
-      onRatesRefreshed: () => {
-        renderTopbarMeta();
-        renderCoinPage(coin.id, true);
-      },
-    });
-  }
+  const cisStats = getCisCoinStats(coin.id, true);
+  const euStats = getEuCoinStats(coin.id, true);
+  const cisBreakdown = getCisBreakdown(coin.id, true);
+  renderGlobalStickyCalculator({
+    activeCatId: cat.id,
+    coin,
+    cisAvgUsd: cisStats.avgUsd,
+    euAvgUsd: euStats.avgUsd,
+    cisBreakdown,
+  });
 
   document.title = `${title} — Каталог золотых монет`;
 }
@@ -1524,7 +1547,6 @@ function renderCalculatorView() {
   closeMobileSidebar();
   const mainEl = document.getElementById('appContent');
   if (mainEl) {
-    mainEl.classList.remove('content-with-aside');
     renderCalculatorPage(mainEl, {
       getCategoryMarketStats,
       onRatesRefreshed: () => {
@@ -1533,6 +1555,7 @@ function renderCalculatorView() {
       },
     });
   }
+  renderGlobalStickyCalculator();
 }
 
 function route() {

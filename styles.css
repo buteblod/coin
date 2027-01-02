@@ -3056,9 +3056,98 @@ button, select, input {
   }
 }
 
-/* === ЛИПКИЙ КАЛЬКУЛЯТОР В ПРАВОЙ КОЛОНКЕ СТРАНИЦЫ МОНЕТЫ === */
-.content.content-with-aside {
+/* === ЛИПКИЙ КАЛЬКУЛЯТОР В ПРАВОЙ КОЛОНКЕ НА ВСЕХ СТРАНИЦАХ === */
+.content-shell {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 26px 28px 40px;
   max-width: 1860px;
+  width: 100%;
+  flex: 1;
+}
+
+.content-shell > .content {
+  padding: 0;
+  max-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.global-calc-aside[hidden] {
+  display: none;
+}
+
+.sticky-selector-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sticky-type-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.sticky-type-btn {
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.sticky-type-btn:hover {
+  color: var(--navy);
+}
+
+.sticky-type-btn.active {
+  background: var(--navy);
+  color: #fff;
+}
+
+.sticky-denom-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.sticky-denom-pills.is-single {
+  grid-template-columns: 1fr;
+}
+
+.sticky-denom-btn {
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  border-radius: 6px;
+  padding: 5px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--navy);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.sticky-denom-btn:hover {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+}
+
+.sticky-denom-btn.active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: #5c4303;
+  font-weight: 700;
 }
 
 .coin-page-layout {
@@ -3429,7 +3518,72 @@ button, select, input {
   color: var(--text-muted);
 }
 
+.sticky-mobile-toggle {
+  display: none;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(135deg, #fffdf6 0%, #f9f2dc 100%);
+  border: 1px solid #e7d396;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--navy);
+  cursor: pointer;
+  text-align: left;
+}
+
+.sticky-mobile-title strong {
+  color: #6f5209;
+}
+
+.sticky-mobile-chev {
+  font-size: 11px;
+  color: #7c6221;
+  flex-shrink: 0;
+}
+
+.sticky-calc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sticky-pills-cis {
+  margin-top: 2px;
+}
+
+.sticky-pills-cis .sticky-pill {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
 @media (max-width: 1280px) {
+  .content-shell {
+    flex-direction: column;
+  }
+  .global-calc-aside {
+    order: -1;
+    width: 100%;
+    flex: none;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .sticky-calc-card {
+    padding: 10px 12px;
+    gap: 0;
+  }
+  .sticky-calc-card.is-open {
+    gap: 10px;
+  }
+  .sticky-mobile-toggle {
+    display: flex;
+  }
+  .sticky-calc-card:not(.is-open) .sticky-calc-body {
+    display: none;
+  }
   .coin-page-layout {
     flex-direction: column;
   }
@@ -3439,5 +3593,11 @@ button, select, input {
     position: static;
     max-height: none;
     overflow: visible;
+  }
+}
+
+@media (max-width: 768px) {
+  .content-shell {
+    padding: 18px 14px 30px;
   }
 }
