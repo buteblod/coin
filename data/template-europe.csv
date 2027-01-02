@@ -1,0 +1,4 @@
+coinId,date,priceUsd,origPrice,origCurrency,commissionPct,condition,grade,grader,auction,lot,url,note
+nikolai-10r-1898-ag,2026-12-26,,1550,EUR,20,UNC,MS63,PCGS,Künker,135,https://coinstrail.com/ru/lots/,Пример строки — замените своими данными
+nikolai-10r-1899-ag,2026-12-20,1480,1480,USD,20,AU,AU58,NGC,Heritage,512,,Пример строки — замените своими данными
+chervonets-1980-lmd,2026-12-13,,5400,EUR,20,Proof,PF68,NGC,Numisbalt,1931,,Пример строки — замените своими данными

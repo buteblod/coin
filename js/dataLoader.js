@@ -295,7 +295,7 @@ export async function loadEuSalesData(marketData = null) {
   return {
     sales: ctLots,
     sourceType: 'coinstrail',
-    sourceLabel: 'Coinstrail (публичные)',
+    sourceLabel: 'Европа (аукционы)',
     sourceDetail: 'data/coinstrailMarket.json',
   };
 }

@@ -56,7 +56,7 @@ const appState = {
   })(),
   euSales: [],
   euSalesByCoin: new Map(),
-  euSourceInfo: { sourceType: 'coinstrail', sourceLabel: 'Coinstrail (публичные)', sourceDetail: '' },
+  euSourceInfo: { sourceType: 'coinstrail', sourceLabel: 'Европа (аукционы)', sourceDetail: '' },
   cisSales: [],
   cisSalesByCoin: new Map(),
   cisSourceInfo: { sourceType: 'empty', sourceLabel: 'Не загружено', sourceDetail: '' },
@@ -545,10 +545,10 @@ function renderHomePage() {
 
   const gm = appState.globalMarket || 'all';
   const subtitleText = gm === 'eu'
-    ? 'Рынок <strong>Европа (Coinstrail)</strong> — цены с комиссией аукционов'
+    ? 'Рынок <strong>Европа (аукционы)</strong> — цены с комиссией аукционов'
     : (gm === 'cis'
       ? 'Рынок <strong>СНГ (Мешок · 2026)</strong> — цены на руки (NGC/PCGS, РФ-слабы, без слаба)'
-      : 'Два рынка рядом: <strong>EU</strong> — Европа (Coinstrail, с комиссией) и <strong>СНГ</strong> — Мешок (цена на руки, 2026)');
+      : 'Два рынка рядом: <strong>EU</strong> — Европа (аукционы, с комиссией) и <strong>СНГ</strong> — Мешок (цена на руки, 2026)');
 
   const content = document.getElementById('appContent');
   content.innerHTML = `
@@ -601,10 +601,10 @@ function renderCategoryPage(categoryId) {
 
   const gm = appState.globalMarket || 'all';
   const headCols = gm === 'eu'
-    ? '<th>Европа<small>Coinstrail</small></th><th>Продажи<small>EU</small></th>'
+    ? '<th>Европа<small>аукционы</small></th><th>Продажи<small>EU</small></th>'
     : (gm === 'cis'
       ? '<th>NGC / PCGS<small>СНГ</small></th><th title="NGS, DNC, ННР, CPRC, КЦС, NRG, RNGA, GIN, ANG, ЦИКЦ">РФ-слабы<small>NGS/DNC/ННР/…</small></th><th>Без слаба<small>голая</small></th><th>Продажи<small>СНГ</small></th>'
-      : '<th>Европа<small>Coinstrail</small></th><th>СНГ<small>Мешок</small></th><th>Продажи<small>EU / СНГ</small></th>');
+      : '<th>Европа<small>аукционы</small></th><th>СНГ<small>Мешок</small></th><th>Продажи<small>EU / СНГ</small></th>');
 
   const rowsHtml = coins.map((coin) => {
     const eu = getEuCoinStats(coin.id, true);
@@ -837,7 +837,7 @@ function renderCoinPage(coinId, keepFilters = false) {
         <img src="${images.obv}" alt="${escapeHtml(title)} — аверс" />
         <img src="${images.rev}" alt="${escapeHtml(title)} — реверс" />
       </div>
-      <div class="coin-photo-credit">${coin.photoCredit ? `Фотография: ${escapeHtml(coin.photoCredit)}` : 'Фотографии: каталог coinstrail.com'}</div>
+      <div class="coin-photo-credit">${coin.photoCredit ? `Фотография: ${escapeHtml(coin.photoCredit)}` : 'Фотографии: нумизматический каталог'}</div>
 
       <div class="specs-grid">
         <div class="specs-col">
@@ -877,7 +877,7 @@ function renderCoinPage(coinId, keepFilters = false) {
           Сравнение (EU vs СНГ)
         </button>
         <button type="button" class="market-tab ${activeTab === 'eu' ? 'active' : ''}" data-market-tab="eu" role="tab">
-          Европа (Coinstrail) <span class="market-tab-count">${euTotalCount}</span>
+          Европа (аукционы) <span class="market-tab-count">${euTotalCount}</span>
         </button>
         <button type="button" class="market-tab ${activeTab === 'cis' ? 'active' : ''}" data-market-tab="cis" role="tab">
           СНГ (Мешок) <span class="market-tab-count">${cisTotalCount}</span>
@@ -981,7 +981,7 @@ function renderMarketTabBody(coin, specs, euSales, cisSales, market, useEuMarket
   const showMarketCol = tab === 'compare';
   const headingText = tab === 'compare'
     ? 'Сравнение рынков: Европа vs СНГ'
-    : (tab === 'eu' ? 'Европа — Coinstrail' : 'СНГ — Мешок (2026)');
+    : (tab === 'eu' ? 'Европа — аукционы' : 'СНГ — Мешок (2026)');
 
   body.innerHTML = `
     <h2>${headingText}</h2>
@@ -1191,7 +1191,7 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
     if (tab === 'compare') {
       bar.textContent = `Сравнение рынков · EU: ${isUnfiltered ? euTotalCount : euFiltered.length} | СНГ: ${cisFiltered.length}`;
     } else if (tab === 'eu') {
-      bar.textContent = `Европа (Coinstrail) · ${isUnfiltered ? euTotalCount : euFiltered.length}`;
+      bar.textContent = `Европа (аукционы) · ${isUnfiltered ? euTotalCount : euFiltered.length}`;
     } else {
       bar.textContent = `СНГ (Мешок) · ${cisFiltered.length}`;
     }
@@ -1239,7 +1239,7 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
       kpiBox.innerHTML = `
         <div class="kpi-metrics">
           <div class="kpi-item">
-            <span class="kpi-label"><span class="market-tag eu">EU</span> Европа (Coinstrail)</span>
+            <span class="kpi-label"><span class="market-tag eu">EU</span> Европа (аукционы)</span>
             <span class="kpi-value">${euStats.avgUsd ? formatUsd(euStats.avgUsd, appState.currency) : '—'} ${euDeltaHtml}</span>
             <span class="kpi-sub">${appState.filters.includeCommission ? 'с комиссией аукциона' : 'без комиссии'} · ${euTotalCount} прод.</span>
           </div>
@@ -1285,7 +1285,7 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
         </div>
         <div class="kpi-disclaimer">
           ${useEuMarket
-            ? `Реальная сводка рынка с coinstrail.com${appState.filters.includeCommission ? ' (с комиссией аукциона)' : ' (без комиссии)'}. Цены отдельных лотов на coinstrail закрыты подпиской — загрузить свои можно через «Обновить цены».`
+            ? `Сводка по европейским аукционам${appState.filters.includeCommission ? ' (с комиссией аукциона)' : ' (без комиссии)'}. Цены отдельных лотов закрыты подпиской — загрузить свои можно через «Обновить цены».`
             : 'По данным подключённой таблицы Европы (EU).'}
         </div>
       `;
@@ -1363,7 +1363,8 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
         : (grp === 'ru' ? 'grader-ru' : 'grader-raw'));
     const rawFallback = grp === 'raw' && !s.grade && !s.condition ? 'Без слаба' : ([s.grade, s.condition].filter(Boolean)[0] || 'Без слаба');
     const gradeLabel = s.grader ? [s.grader, s.grade || s.condition].filter(Boolean).join(' ') : `${rawFallback} · голая`;
-    const lotHtml = s.url
+    const lotUrlAllowed = s.url && !/coinstrail\.com/i.test(s.url);
+    const lotHtml = lotUrlAllowed
       ? `<a class="lot-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener">№ ${escapeHtml(s.lot || 'ссылка')}</a>`
       : (s.lot ? `№ ${escapeHtml(s.lot)}` : '—');
     const hasPrice = typeof s.effectiveUsd === 'number' && s.effectiveUsd > 0;
@@ -1420,7 +1421,7 @@ function syncModalMarketUi() {
 
   const info = m === 'cis' ? appState.cisSourceInfo : appState.euSourceInfo;
   const count = m === 'cis' ? appState.cisSales.length : appState.euSales.length;
-  const title = m === 'cis' ? 'СНГ (Мешок · 2026)' : 'Европа (Coinstrail)';
+  const title = m === 'cis' ? 'СНГ (Мешок · 2026)' : 'Европа (аукционы)';
   document.getElementById('modalCurrentSource').innerHTML =
     `Рынок: <strong>${title}</strong> · Источник: <strong>${escapeHtml(info.sourceLabel)}</strong> (${count} строк).`;
 
@@ -1436,9 +1437,9 @@ function syncModalMarketUi() {
     tpl.download = 'template-cis-meshok.csv';
     tpl.textContent = 'Скачать шаблон СНГ / Мешок (.csv)';
   } else {
-    tpl.href = 'data/template-europe-coinstrail.csv';
-    tpl.download = 'template-europe-coinstrail.csv';
-    tpl.textContent = 'Скачать шаблон Европа / Coinstrail (.csv)';
+    tpl.href = 'data/template-europe.csv';
+    tpl.download = 'template-europe.csv';
+    tpl.textContent = 'Скачать шаблон Европа (.csv)';
   }
 
   document.getElementById('modalFeedback').hidden = true;
@@ -1563,7 +1564,7 @@ function bindGlobalEvents() {
       renderTopbarMeta();
       route();
       syncModalMarketUi();
-      showModalFeedback(`Успешно загружено ${sales.length} проходов для рынка ${m === 'cis' ? 'СНГ (Мешок)' : 'Европа (Coinstrail)'}!`);
+      showModalFeedback(`Успешно загружено ${sales.length} проходов для рынка ${m === 'cis' ? 'СНГ (Мешок)' : 'Европа (аукционы)'}!`);
     } catch (err) {
       showModalFeedback(`Ошибка загрузки: ${err.message}`, 'error');
     } finally {
@@ -1594,7 +1595,7 @@ function bindGlobalEvents() {
       renderTopbarMeta();
       route();
       syncModalMarketUi();
-      showModalFeedback(`Загружено ${parsed.length} проходов из файла «${file.name}» для рынка ${m === 'cis' ? 'СНГ (Мешок)' : 'Европа (Coinstrail)'}.`);
+      showModalFeedback(`Загружено ${parsed.length} проходов из файла «${file.name}» для рынка ${m === 'cis' ? 'СНГ (Мешок)' : 'Европа (аукционы)'}.`);
     } catch (err) {
       showModalFeedback(`Ошибка чтения файла: ${err.message}`, 'error');
     } finally {
@@ -1616,7 +1617,7 @@ function bindGlobalEvents() {
     renderTopbarMeta();
     route();
     syncModalMarketUi();
-    showModalFeedback(m === 'cis' ? 'Данные СНГ (Мешок) сброшены.' : 'Восстановлены публичные данные Coinstrail (EU).');
+    showModalFeedback(m === 'cis' ? 'Данные СНГ (Мешок) сброшены.' : 'Восстановлены данные европейских аукционов (EU).');
   });
 
   window.addEventListener('hashchange', route);

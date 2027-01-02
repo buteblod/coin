@@ -203,7 +203,7 @@ export function renderSalesChart(canvas, {
             order: 4,
           });
           datasets.push({
-            label: 'Средняя EU (Coinstrail)',
+            label: 'Средняя EU (аукционы)',
             type: 'line',
             data: avgPts,
             borderColor: '#2563eb',
