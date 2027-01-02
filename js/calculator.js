@@ -342,10 +342,14 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
             <input type="number" id="calcBuyInput" min="0" step="any" value="${calcState.buyPrice}">
             <div class="calc-quick-pills">
               <button type="button" class="calc-pill" data-buy-mult="1">= Лом bsdm.by</button>
-              <button type="button" class="calc-pill" data-buy-mult="1.05">+5% к лому</button>
-              <button type="button" class="calc-pill" data-buy-mult="1.10">+10% к лому</button>
-              <button type="button" class="calc-pill" data-buy-mult="1.15">+15% к лому</button>
-              <button type="button" class="calc-pill" data-buy-mult="1.30">+30% к лому</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.10">+10%</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.15">+15%</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.30">+30%</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.35">+35%</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.40">+40%</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.45">+45%</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.50">+50%</button>
+              <button type="button" class="calc-pill" data-buy-mult="1.55">+55%</button>
             </div>
           </div>
 
@@ -353,9 +357,14 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
             <label for="calcSellInput">Цена продажи за 1 монету (<span class="calc-curr-sym">${getCurrencySymbol(calcState.inputCurrency)}</span>)</label>
             <input type="number" id="calcSellInput" min="0" step="any" value="${calcState.sellPrice}">
             <div class="calc-quick-pills">
-              <button type="button" class="calc-pill" data-sell-mult="1.05">+5% к закупу</button>
               <button type="button" class="calc-pill" data-sell-mult="1.10">+10%</button>
               <button type="button" class="calc-pill" data-sell-mult="1.15">+15%</button>
+              <button type="button" class="calc-pill" data-sell-mult="1.30">+30%</button>
+              <button type="button" class="calc-pill" data-sell-mult="1.35">+35%</button>
+              <button type="button" class="calc-pill" data-sell-mult="1.40">+40%</button>
+              <button type="button" class="calc-pill" data-sell-mult="1.45">+45%</button>
+              <button type="button" class="calc-pill" data-sell-mult="1.50">+50%</button>
+              <button type="button" class="calc-pill" data-sell-mult="1.55">+55%</button>
             </div>
             <div class="sticky-hints-wrap" id="calcHintsWrap">
               <div class="sticky-hints-head">
@@ -1096,10 +1105,14 @@ export function renderStickyCoinCalculator(container, options = {}) {
             <input type="number" id="stickyBuyInput" min="0" step="any" value="${dealState.buyPrice}">
             <div class="sticky-pills">
               <button type="button" class="sticky-pill" data-sbuy="1">Лом</button>
-              <button type="button" class="sticky-pill" data-sbuy="1.05">+5%</button>
               <button type="button" class="sticky-pill" data-sbuy="1.10">+10%</button>
               <button type="button" class="sticky-pill" data-sbuy="1.15">+15%</button>
               <button type="button" class="sticky-pill" data-sbuy="1.30">+30%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.35">+35%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.40">+40%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.45">+45%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.50">+50%</button>
+              <button type="button" class="sticky-pill" data-sbuy="1.55">+55%</button>
             </div>
           </div>
 
@@ -1107,9 +1120,14 @@ export function renderStickyCoinCalculator(container, options = {}) {
             <label for="stickySellInput">Продажа за 1 шт. (<span class="sc-sym">${sym}</span>)</label>
             <input type="number" id="stickySellInput" min="0" step="any" value="${dealState.sellPrice}">
             <div class="sticky-pills">
-              <button type="button" class="sticky-pill" data-ssell="1.05">+5%</button>
               <button type="button" class="sticky-pill" data-ssell="1.10">+10%</button>
               <button type="button" class="sticky-pill" data-ssell="1.15">+15%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.30">+30%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.35">+35%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.40">+40%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.45">+45%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.50">+50%</button>
+              <button type="button" class="sticky-pill" data-ssell="1.55">+55%</button>
             </div>
             <div class="sticky-hints-wrap">
               <div class="sticky-hints-head">
