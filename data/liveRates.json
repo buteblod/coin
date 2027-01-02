@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2027-01-02T10:27:46Z",
-  "updatedAtMinsk": "2027-01-02 13:27 MSK+0",
+  "updatedAt": "2027-01-02T16:00:20Z",
+  "updatedAtMinsk": "2027-01-02 19:00 MSK+0",
   "rates": {
     "RUB": 83.0028,
     "EUR": 0.9468,
@@ -28,7 +28,7 @@
     "gold_world": "OK (3577.63 USD/oz)",
     "fx_world": "OK (EUR=0.9468)",
     "nbrb_usd": "OK (3.0276 BYN, 2027-01-02)",
-    "cbr_usd": "OK XML_daily (83.0028 RUB)",
+    "cbr_usd": "OK (83.0028 RUB)",
     "cbr_gold": "OK (9536.78 RUB/g, 2026-12-31)",
     "bsdm": "OK via direct (900=316.98, pure=352.2)"
   }
