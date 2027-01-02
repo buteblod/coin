@@ -33,6 +33,7 @@ import {
   clearCustomSource,
 } from './dataLoader.js';
 import { renderSalesChart, destroyChart } from './chart.js';
+import { renderCalculatorPage } from './calculator.js';
 
 const CURRENCY_STORAGE_KEY = 'gold_coins_currency_v1';
 const MARKET_STORAGE_KEY = 'gold_coins_market_v1';
@@ -195,6 +196,30 @@ function getEuCoinStats(coinId, includeCommission = true) {
   };
 }
 
+function getCategoryMarketStats(catId) {
+  const catCoins = getCoinsByCategory(catId);
+  const cisPrices = [];
+  const euPrices = [];
+  catCoins.forEach((coin) => {
+    const cSales = appState.cisSalesByCoin.get(coin.id) || [];
+    cSales.forEach((s) => {
+      const val = getEffectiveUsd(s, true);
+      if (typeof val === 'number' && val > 0) cisPrices.push(val);
+    });
+    const eSales = appState.euSalesByCoin.get(coin.id) || [];
+    eSales.forEach((s) => {
+      const val = getEffectiveUsd(s, true);
+      if (typeof val === 'number' && val > 0) euPrices.push(val);
+    });
+  });
+  return {
+    cisAvgUsd: cisPrices.length ? cisPrices.reduce((a, b) => a + b, 0) / cisPrices.length : null,
+    cisCount: cisPrices.length,
+    euAvgUsd: euPrices.length ? euPrices.reduce((a, b) => a + b, 0) / euPrices.length : null,
+    euCount: euPrices.length,
+  };
+}
+
 function getCisCoinStats(coinId, includeCommission = true) {
   const coinSales = appState.cisSalesByCoin.get(coinId) || [];
   const priced = coinSales.filter((s) => typeof s.priceUsd === 'number' && s.priceUsd > 0);
@@ -339,12 +364,13 @@ function renderSidebar() {
 
   const totalCoinsAll = CATEGORIES.reduce((sum, c) => sum + getCoinsByCategory(c.id).length, 0);
   const homeActive = appState.currentView === 'home';
+  const calcActive = appState.currentView === 'calculator';
 
   const groupsHtml = groups.map((g) => {
     const cats = CATEGORIES.filter((c) => c.group === g.id);
     const itemsHtml = cats.map((cat) => {
       const catCoins = getCoinsByCategory(cat.id);
-      const isCatActive = !homeActive && appState.currentCategoryId === cat.id;
+      const isCatActive = !homeActive && !calcActive && appState.currentCategoryId === cat.id;
       const isExpanded = appState.expandedCategories.has(cat.id);
 
       const subItemsHtml = catCoins.map((coin) => {
@@ -393,6 +419,10 @@ function renderSidebar() {
     <a href="#/" class="nav-home-link ${homeActive ? 'active' : ''}">
       <span>Главная (все монеты)</span>
       <span class="nav-count">${totalCoinsAll}</span>
+    </a>
+    <a href="#/calculator" class="nav-home-link nav-calc-link ${calcActive ? 'active' : ''}">
+      <span>Калькулятор закупа (РБ)</span>
+      <span class="nav-count">BYN</span>
     </a>
     ${groupsHtml}
   `;
@@ -1495,8 +1525,35 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
   }
 }
 
+function renderCalculatorView() {
+  destroyChart();
+  appState.currentView = 'calculator';
+  appState.currentCategoryId = null;
+  appState.currentCoinId = null;
+  renderBreadcrumbs([
+    { label: 'Главная', href: '#/' },
+    { label: 'Калькулятор закупа (РБ)' },
+  ]);
+  renderSidebar();
+  closeMobileSidebar();
+  const mainEl = document.getElementById('pageContent');
+  if (mainEl) {
+    renderCalculatorPage(mainEl, {
+      getCategoryMarketStats,
+      onRatesRefreshed: () => {
+        renderTopbarMeta();
+        renderCalculatorView();
+      },
+    });
+  }
+}
+
 function route() {
   const hash = window.location.hash || '#/';
+  if (hash === '#/calculator' || hash.startsWith('#/calculator?')) {
+    renderCalculatorView();
+    return;
+  }
   const coinMatch = hash.match(/^#\/coin\/([^/?#]+)/);
   if (coinMatch) {
     renderCoinPage(coinMatch[1]);
