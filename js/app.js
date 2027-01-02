@@ -1128,6 +1128,7 @@ function renderMarketTabBody(coin, specs, euSales, cisSales, market, useEuMarket
         <tbody id="salesTableBody"></tbody>
       </table>
     </div>
+    <div class="lot-gallery-section" id="lotGallerySection" hidden></div>
   `;
 
   const bind = (id, key, transform = (v) => v) => {
@@ -1447,6 +1448,40 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
       </tr>
     `;
   }).join('');
+
+  // Галерея фото проходов (сетка под таблицей)
+  const galleryEl = document.getElementById('lotGallerySection');
+  if (galleryEl) {
+    const withThumbs = sorted.filter((s) => s.thumb);
+    if (withThumbs.length === 0) {
+      galleryEl.hidden = true;
+      galleryEl.innerHTML = '';
+    } else {
+      galleryEl.hidden = false;
+      const cardsHtml = withThumbs.map((s) => {
+        const grp = s.slabGroup || classifySlabGroup(s.grader);
+        const rawFallback = grp === 'raw' && !s.grade && !s.condition ? 'Без слаба' : ([s.grade, s.condition].filter(Boolean)[0] || 'Без слаба');
+        const gradeLabel = s.grader ? [s.grader, s.grade || s.condition].filter(Boolean).join(' ') : rawFallback;
+        const hasPrice = typeof s.effectiveUsd === 'number' && s.effectiveUsd > 0;
+        const priceStr = hasPrice ? formatMoney(convertFromUsd(s.effectiveUsd, appState.currency), appState.currency) : '—';
+        const thumbTitle = [s.auction, s.lot ? `№ ${s.lot}` : '', s.date, gradeLabel].filter(Boolean).join(' · ');
+        return `
+          <button type="button" class="lot-thumb-btn lot-gallery-card" data-thumb="${escapeHtml(s.thumb)}" data-title="${escapeHtml(thumbTitle)}" title="${escapeHtml(thumbTitle)}">
+            <img src="${escapeHtml(s.thumb)}" alt="Фото лота" loading="lazy" decoding="async" />
+            <div class="lot-gallery-meta">
+              <div class="lot-gallery-price">${priceStr}</div>
+              <div class="lot-gallery-sub">${escapeHtml(gradeLabel)}</div>
+              <div class="lot-gallery-sub muted">${escapeHtml(s.auctionHouse || s.auction)} · ${escapeHtml(s.date)}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+      galleryEl.innerHTML = `
+        <h3 class="lot-gallery-title">Фотографии проходов (${withThumbs.length})</h3>
+        <div class="lot-gallery-grid">${cardsHtml}</div>
+      `;
+    }
+  }
 }
 
 function route() {
