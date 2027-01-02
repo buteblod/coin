@@ -1432,8 +1432,12 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
           : '<span class="tier-badge usjp">US/JP</span> '))
       : '';
     const thumbTitle = [s.auction, s.lot ? `№ ${s.lot}` : '', s.date, gradeLabel].filter(Boolean).join(' · ');
+    const photoList = Array.isArray(s.photos) && s.photos.length ? s.photos : (s.thumb ? [s.thumb] : []);
+    const photosAttr = escapeHtml(JSON.stringify(photoList));
+    const lotUrlAllowedAttr = lotUrlAllowed ? escapeHtml(s.url) : '';
+    const countBadge = photoList.length > 1 ? `<span class="lot-photo-count">${photoList.length}</span>` : '';
     const thumbHtml = s.thumb
-      ? `<button type="button" class="lot-thumb-btn" data-thumb="${escapeHtml(s.thumb)}" data-title="${escapeHtml(thumbTitle)}" title="Открыть фото лота"><img src="${escapeHtml(s.thumb)}" alt="Фото лота" loading="lazy" decoding="async" /></button>`
+      ? `<button type="button" class="lot-thumb-btn" data-thumb="${escapeHtml(s.thumb)}" data-photos="${photosAttr}" data-title="${escapeHtml(thumbTitle)}" data-price="${escapeHtml(hasPrice ? formatMoney(convertFromUsd(s.effectiveUsd, appState.currency), appState.currency) : '')}" data-url="${lotUrlAllowedAttr}" title="Открыть фото лота (${photoList.length})"><img src="${escapeHtml(s.thumb)}" alt="Фото лота" loading="lazy" decoding="async" />${countBadge}</button>`
       : `<span class="lot-thumb-empty">—</span>`;
     return `
       <tr>
@@ -1465,9 +1469,16 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
         const hasPrice = typeof s.effectiveUsd === 'number' && s.effectiveUsd > 0;
         const priceStr = hasPrice ? formatMoney(convertFromUsd(s.effectiveUsd, appState.currency), appState.currency) : '—';
         const thumbTitle = [s.auction, s.lot ? `№ ${s.lot}` : '', s.date, gradeLabel].filter(Boolean).join(' · ');
+        const photoList = Array.isArray(s.photos) && s.photos.length ? s.photos : (s.thumb ? [s.thumb] : []);
+        const photosAttr = escapeHtml(JSON.stringify(photoList));
+        const lotUrlAllowed = s.url && !/coinstrail\.com/i.test(s.url) ? s.url : '';
+        const countBadge = photoList.length > 1 ? `<span class="lot-photo-count">${photoList.length}</span>` : '';
         return `
-          <button type="button" class="lot-thumb-btn lot-gallery-card" data-thumb="${escapeHtml(s.thumb)}" data-title="${escapeHtml(thumbTitle)}" title="${escapeHtml(thumbTitle)}">
-            <img src="${escapeHtml(s.thumb)}" alt="Фото лота" loading="lazy" decoding="async" />
+          <button type="button" class="lot-thumb-btn lot-gallery-card" data-thumb="${escapeHtml(s.thumb)}" data-photos="${photosAttr}" data-title="${escapeHtml(thumbTitle)}" data-price="${escapeHtml(hasPrice ? priceStr : '')}" data-url="${escapeHtml(lotUrlAllowed)}" title="${escapeHtml(thumbTitle)}">
+            <div class="lot-gallery-img-wrap">
+              <img src="${escapeHtml(s.thumb)}" alt="Фото лота" loading="lazy" decoding="async" />
+              ${countBadge}
+            </div>
             <div class="lot-gallery-meta">
               <div class="lot-gallery-price">${priceStr}</div>
               <div class="lot-gallery-sub">${escapeHtml(gradeLabel)}</div>
@@ -1718,14 +1729,51 @@ function bindGlobalEvents() {
 
   window.addEventListener('hashchange', route);
 
-  // Лайтбокс для увеличенного фото лота
+  // Карточка просмотра прохода (лайтбокс с переключением всех фото монеты)
+  let lbPhotos = [];
+  let lbIndex = 0;
+
+  const renderLightboxSlide = () => {
+    const imgEl = document.getElementById('lotLightboxImg');
+    const openEl = document.getElementById('lotLightboxOpenImg');
+    const counterEl = document.getElementById('lotLightboxCounter');
+    const prevEl = document.getElementById('lotLightboxPrev');
+    const nextEl = document.getElementById('lotLightboxNext');
+    const thumbsEl = document.getElementById('lotLightboxThumbs');
+    if (!imgEl || !lbPhotos.length) return;
+    const src = lbPhotos[lbIndex];
+    imgEl.src = src;
+    if (openEl) openEl.href = src;
+    const multi = lbPhotos.length > 1;
+    if (counterEl) counterEl.textContent = multi ? `${lbIndex + 1} / ${lbPhotos.length}` : '';
+    if (prevEl) prevEl.hidden = !multi;
+    if (nextEl) nextEl.hidden = !multi;
+    if (thumbsEl) {
+      thumbsEl.hidden = !multi;
+      thumbsEl.innerHTML = multi
+        ? lbPhotos.map((p, idx) => `<button type="button" class="lb-thumb ${idx === lbIndex ? 'active' : ''}" data-lb-idx="${idx}"><img src="${escapeHtml(p)}" alt="Кадр ${idx + 1}" loading="lazy" /></button>`).join('')
+        : '';
+    }
+  };
+
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('.lot-thumb-btn');
     if (btn) {
       e.preventDefault();
-      const src = btn.dataset.thumb;
+      let list = [];
+      try {
+        const parsed = JSON.parse(btn.dataset.photos || '[]');
+        if (Array.isArray(parsed)) list = parsed.filter(Boolean);
+      } catch { /* ignore */ }
+      if (!list.length && btn.dataset.thumb) list = [btn.dataset.thumb];
+      if (!list.length) return;
+      lbPhotos = list;
+      lbIndex = 0;
+
       const title = btn.dataset.title || 'Фото лота';
-      if (!src) return;
+      const price = btn.dataset.price || '';
+      const lotUrl = btn.dataset.url || '';
+
       let overlay = document.getElementById('lotLightbox');
       if (!overlay) {
         overlay = document.createElement('div');
@@ -1734,17 +1782,59 @@ function bindGlobalEvents() {
         overlay.innerHTML = `
           <div class="lightbox-dialog" role="dialog" aria-modal="true">
             <div class="lightbox-header">
-              <span class="lightbox-title" id="lotLightboxTitle"></span>
+              <div class="lightbox-header-left">
+                <span class="lightbox-title" id="lotLightboxTitle"></span>
+                <span class="lightbox-counter" id="lotLightboxCounter"></span>
+              </div>
               <button type="button" class="lightbox-close" aria-label="Закрыть">&times;</button>
             </div>
-            <img class="lightbox-img" id="lotLightboxImg" src="" alt="Фото лота" />
+            <div class="lightbox-stage">
+              <button type="button" class="lightbox-nav prev" id="lotLightboxPrev" aria-label="Предыдущее фото">&#8249;</button>
+              <img class="lightbox-img" id="lotLightboxImg" src="" alt="Фото лота" />
+              <button type="button" class="lightbox-nav next" id="lotLightboxNext" aria-label="Следующее фото">&#8250;</button>
+            </div>
+            <div class="lightbox-thumbs" id="lotLightboxThumbs" hidden></div>
+            <div class="lightbox-footer">
+              <span class="lightbox-price" id="lotLightboxPrice"></span>
+              <div class="lightbox-actions">
+                <a class="btn-outline lightbox-link" id="lotLightboxOpenImg" href="#" target="_blank" rel="noopener">Открыть фото ↗</a>
+                <a class="btn-outline lightbox-link" id="lotLightboxLotLink" href="#" target="_blank" rel="noopener" hidden>Страница лота ↗</a>
+              </div>
+            </div>
           </div>
         `;
         document.body.appendChild(overlay);
       }
       document.getElementById('lotLightboxTitle').textContent = title;
-      document.getElementById('lotLightboxImg').src = src;
+      document.getElementById('lotLightboxPrice').textContent = price ? `Цена: ${price}` : '';
+      const lotLinkEl = document.getElementById('lotLightboxLotLink');
+      if (lotLinkEl) {
+        if (lotUrl) {
+          lotLinkEl.href = lotUrl;
+          lotLinkEl.hidden = false;
+        } else {
+          lotLinkEl.hidden = true;
+        }
+      }
+      renderLightboxSlide();
       overlay.classList.add('open');
+      return;
+    }
+
+    const th = e.target.closest('.lb-thumb');
+    if (th) {
+      lbIndex = Number(th.dataset.lbIdx) || 0;
+      renderLightboxSlide();
+      return;
+    }
+    if (e.target.closest('#lotLightboxPrev') && lbPhotos.length > 1) {
+      lbIndex = (lbIndex - 1 + lbPhotos.length) % lbPhotos.length;
+      renderLightboxSlide();
+      return;
+    }
+    if (e.target.closest('#lotLightboxNext') && lbPhotos.length > 1) {
+      lbIndex = (lbIndex + 1) % lbPhotos.length;
+      renderLightboxSlide();
       return;
     }
     if (e.target.id === 'lotLightbox' || e.target.closest('.lightbox-close')) {
@@ -1754,9 +1844,16 @@ function bindGlobalEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
+    const overlay = document.getElementById('lotLightbox');
+    if (!overlay || !overlay.classList.contains('open')) return;
     if (e.key === 'Escape') {
-      const overlay = document.getElementById('lotLightbox');
-      if (overlay) overlay.classList.remove('open');
+      overlay.classList.remove('open');
+    } else if (e.key === 'ArrowLeft' && lbPhotos.length > 1) {
+      lbIndex = (lbIndex - 1 + lbPhotos.length) % lbPhotos.length;
+      renderLightboxSlide();
+    } else if (e.key === 'ArrowRight' && lbPhotos.length > 1) {
+      lbIndex = (lbIndex + 1) % lbPhotos.length;
+      renderLightboxSlide();
     }
   });
 }

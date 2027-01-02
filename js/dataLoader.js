@@ -132,6 +132,9 @@ export function normalizeSaleRecord(raw, market = 'eu') {
   const tier = String(raw.tier || '').trim();
   const region = String(raw.region || '').trim();
   const thumb = String(raw.thumb || '').trim();
+  const photos = Array.isArray(raw.photos)
+    ? raw.photos.map((p) => String(p || '').trim()).filter(Boolean)
+    : [];
   return {
     market: m,
     coinId,
@@ -152,6 +155,7 @@ export function normalizeSaleRecord(raw, market = 'eu') {
     ...(tier ? { tier } : {}),
     ...(region ? { region } : {}),
     ...(thumb ? { thumb } : {}),
+    ...(photos.length ? { photos } : {}),
   };
 }
 
