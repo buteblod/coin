@@ -132,6 +132,30 @@ function getEffectiveUsd(sale, includeCommission) {
 function getEuCoinStats(coinId, includeCommission = true) {
   const coinSales = appState.euSalesByCoin.get(coinId) || [];
   const market = appState.marketByCoin[coinId] || null;
+  const tiered = coinSales.filter((s) => s.tier && typeof s.priceUsd === 'number' && s.priceUsd > 0);
+
+  if (tiered.length > 0) {
+    const euTiered = tiered.filter((s) => s.region === 'EU');
+    const usjpTiered = tiered.filter((s) => s.region === 'US/JP');
+    const euEff = euTiered.map((s) => getEffectiveUsd(s, includeCommission)).sort((a, b) => a - b);
+    const usjpEff = usjpTiered.map((s) => getEffectiveUsd(s, includeCommission)).sort((a, b) => a - b);
+    const avgUsd = euEff.length ? euEff.reduce((a, b) => a + b, 0) / euEff.length : null;
+    const usjpAvgUsd = usjpEff.length ? usjpEff.reduce((a, b) => a + b, 0) / usjpEff.length : null;
+    return {
+      avgUsd,
+      lowUsd: euEff.length ? euEff[Math.floor((euEff.length - 1) * 0.1)] : null,
+      highUsd: euEff.length ? euEff[Math.floor((euEff.length - 1) * 0.9)] : null,
+      trendPct: null,
+      total: euTiered.length,
+      recent: 0,
+      useMarket: false,
+      hasVerifiedEu: true,
+      usjpAvgUsd,
+      usjpCount: usjpTiered.length,
+      allTieredCount: tiered.length,
+    };
+  }
+
   const useMarket = appState.euSourceInfo.sourceType === 'coinstrail' && market;
 
   if (useMarket) {
@@ -148,6 +172,9 @@ function getEuCoinStats(coinId, includeCommission = true) {
       total: (market.counts && market.counts.totalLots) ? market.counts.totalLots : coinSales.length,
       recent: (market.counts && market.counts.currentCount) ? market.counts.currentCount : 0,
       useMarket: true,
+      hasVerifiedEu: false,
+      usjpAvgUsd: null,
+      usjpCount: 0,
     };
   }
 
@@ -162,6 +189,9 @@ function getEuCoinStats(coinId, includeCommission = true) {
     total: coinSales.length,
     recent: 0,
     useMarket: false,
+    hasVerifiedEu: false,
+    usjpAvgUsd: null,
+    usjpCount: 0,
   };
 }
 
@@ -824,7 +854,8 @@ function renderCoinPage(coinId, keepFilters = false) {
   ]);
 
   const market = appState.marketByCoin[coin.id] || null;
-  const useEuMarket = appState.euSourceInfo.sourceType === 'coinstrail' && market;
+  const hasTieredEu = euSales.some((s) => s.tier);
+  const useEuMarket = !hasTieredEu && appState.euSourceInfo.sourceType === 'coinstrail' && market;
   const euTotalCount = (useEuMarket && market.counts && market.counts.totalLots) ? market.counts.totalLots : euSales.length;
   const cisTotalCount = cisSales.length;
 
@@ -1241,8 +1272,14 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
           <div class="kpi-item">
             <span class="kpi-label"><span class="market-tag eu">EU</span> Европа (аукционы)</span>
             <span class="kpi-value">${euStats.avgUsd ? formatUsd(euStats.avgUsd, appState.currency) : '—'} ${euDeltaHtml}</span>
-            <span class="kpi-sub">${appState.filters.includeCommission ? 'с комиссией аукциона' : 'без комиссии'} · ${euTotalCount} прод.</span>
+            <span class="kpi-sub">${appState.filters.includeCommission ? 'с комиссией аукциона' : 'без комиссии'} · ${euStats.hasVerifiedEu ? `${euStats.total} прод. (Tier 1+2)` : `${euTotalCount} прод.`}</span>
           </div>
+          ${euStats.usjpCount > 0 ? `
+          <div class="kpi-item">
+            <span class="kpi-label"><span class="tier-badge usjp">US/JP</span> США / Япония</span>
+            <span class="kpi-value">${euStats.usjpAvgUsd ? formatUsd(euStats.usjpAvgUsd, appState.currency) : '—'}</span>
+            <span class="kpi-sub">${euStats.usjpCount} прод. · отдельно от EU</span>
+          </div>` : ''}
           <div class="kpi-item">
             <span class="kpi-label"><span class="market-tag cis">СНГ</span> Мешок (2026)</span>
             <span class="kpi-value">${cisAvgUsd ? formatUsd(cisAvgUsd, appState.currency) : '—'}</span>
@@ -1259,16 +1296,25 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
           </div>
         </div>
         <div class="kpi-disclaimer">
-          Сравнивается «цена на руки»: Европа (${appState.filters.includeCommission ? 'с учётом комиссии аукциона' : 'цена молотка'}) против СНГ / Мешок (по умолчанию комиссия покупателя 0%).
+          ${euStats.hasVerifiedEu
+            ? 'Европа: реальные закрытые проходы Tier 1 + Tier 2 EU (Sincona, Künker, MDC, Gadoury, Palombo, WAG, Numisbalt, Katz, Wójcicki, Pegasus; вес 1.0). US/JP показаны отдельно, Blacklist исключён.'
+            : `Сравнивается «цена на руки»: Европа (${appState.filters.includeCommission ? 'с учётом комиссии аукциона' : 'цена молотка'}) против СНГ / Мешок (по умолчанию комиссия покупателя 0%).`}
         </div>
       `;
     } else if (tab === 'eu') {
       kpiBox.innerHTML = `
         <div class="kpi-metrics">
           <div class="kpi-item">
-            <span class="kpi-label">Средняя цена (EU)</span>
+            <span class="kpi-label">Средняя цена (EU${euStats.hasVerifiedEu ? ' Tier 1+2' : ''})</span>
             <span class="kpi-value">${euStats.avgUsd ? formatUsd(euStats.avgUsd, appState.currency) : '—'} ${euDeltaHtml}</span>
+            ${euStats.hasVerifiedEu ? `<span class="kpi-sub">${euStats.total} прод. · ${appState.filters.includeCommission ? 'с комиссией' : 'цена молотка'}</span>` : ''}
           </div>
+          ${euStats.usjpCount > 0 ? `
+          <div class="kpi-item">
+            <span class="kpi-label"><span class="tier-badge usjp">US/JP</span> США / Япония</span>
+            <span class="kpi-value">${euStats.usjpAvgUsd ? formatUsd(euStats.usjpAvgUsd, appState.currency) : '—'}</span>
+            <span class="kpi-sub">${euStats.usjpCount} прод. · отдельно от EU</span>
+          </div>` : ''}
           <div class="kpi-item">
             <span class="kpi-label">Коридор цен</span>
             <span class="kpi-value">${formatCorridor(euStats.lowUsd, euStats.highUsd)}</span>
@@ -1284,9 +1330,11 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
           <span>${spanYears > 0 ? `за ${spanYears} ${spanYears === 1 ? 'год' : (spanYears < 5 ? 'года' : 'лет')}` : ''}</span>
         </div>
         <div class="kpi-disclaimer">
-          ${useEuMarket
-            ? `Сводка по европейским аукционам${appState.filters.includeCommission ? ' (с комиссией аукциона)' : ' (без комиссии)'}. Цены отдельных лотов закрыты подпиской — загрузить свои можно через «Обновить цены».`
-            : 'По данным подключённой таблицы Европы (EU).'}
+          ${euStats.hasVerifiedEu
+            ? 'Европа: реальные закрытые проходы Tier 1 + Tier 2 EU (Sincona, Künker, MDC, Gadoury, Palombo, WAG, Numisbalt, Katz, Wójcicki, Pegasus; вес 1.0). US/JP (Heritage, Stack\'s Bowers, Goldberg) выделены отдельно, Blacklist исключён.'
+            : (useEuMarket
+              ? `Сводка по европейским аукционам${appState.filters.includeCommission ? ' (с комиссией аукциона)' : ' (без комиссии)'}. Цены отдельных лотов закрыты подпиской — загрузить свои можно через «Обновить цены».`
+              : 'По данным подключённой таблицы Европы (EU).')}
         </div>
       `;
     } else {
@@ -1374,11 +1422,18 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
     const commHint = (appState.filters.includeCommission && s.commissionPct > 0)
       ? `<div style="font-size:10.5px;color:#667085;">комиссия ${s.commissionPct}%</div>`
       : (isCis ? `<div style="font-size:10.5px;color:#047857;">без комиссии</div>` : '');
+    const tierBadgeHtml = s.tier
+      ? (s.tier === 'EU Tier 1'
+        ? '<span class="tier-badge t1">Tier 1 EU</span> '
+        : (s.tier === 'EU Tier 2'
+          ? '<span class="tier-badge t2">Tier 2 EU</span> '
+          : '<span class="tier-badge usjp">US/JP</span> '))
+      : '';
     return `
       <tr>
         ${showMarketCol ? `<td>${marketTag}</td>` : ''}
         <td>${escapeHtml(s.date)}</td>
-        <td>${escapeHtml(s.auction)}</td>
+        <td>${tierBadgeHtml}${escapeHtml(s.auction)}</td>
         <td>${lotHtml}</td>
         <td><span class="grade-pill ${graderCls}">${escapeHtml(gradeLabel)}</span></td>
         <td class="num">${priceDisplay}${commHint}</td>

@@ -129,13 +129,15 @@ export function normalizeSaleRecord(raw, market = 'eu') {
   const auction = String(raw.auction || auctionDefault).trim();
 
   const grader = String(raw.grader || '').trim();
+  const tier = String(raw.tier || '').trim();
+  const region = String(raw.region || '').trim();
   return {
     market: m,
     coinId,
     date,
     priceUsd,
     origPrice: Number.isFinite(origPrice) && origPrice > 0 ? origPrice : priceUsd,
-    origCurrency: ['USD', 'RUB', 'EUR', 'BYN'].includes(origCurrency) ? origCurrency : defaultCurr,
+    origCurrency: ['USD', 'RUB', 'EUR', 'BYN', 'CHF', 'PLN', 'GBP', 'JPY'].includes(origCurrency) ? origCurrency : defaultCurr,
     commissionPct,
     condition: String(raw.condition || '').trim(),
     grade: String(raw.grade || '').trim(),
@@ -146,6 +148,8 @@ export function normalizeSaleRecord(raw, market = 'eu') {
     lot: String(raw.lot || '').trim(),
     url: String(raw.url || '').trim(),
     note: String(raw.note || '').trim(),
+    ...(tier ? { tier } : {}),
+    ...(region ? { region } : {}),
   };
 }
 
@@ -266,12 +270,29 @@ export async function loadEuSalesData(marketData = null) {
     }
   }
 
-  // 4) Реальные публичные лоты из coinstrailMarket.json
+  // 4) Реальные закрытые лоты (CoinArchives: Tier 1/2 EU + US/JP) для целевых монет
+  //    и публичные данные coinstrailMarket.json для остальных монет (10р, 5р).
+  let realAuctionLots = [];
+  const verifiedCoinIds = new Set();
+  try {
+    const res = await fetch('data/euAuctionSales.json');
+    if (res.ok) {
+      const rawList = await res.json();
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        realAuctionLots = rawList.map((r) => normalizeSaleRecord(r, 'eu')).filter(Boolean);
+        realAuctionLots.forEach((l) => verifiedCoinIds.add(l.coinId));
+      }
+    }
+  } catch (err) {
+    console.warn('Не удалось загрузить euAuctionSales.json:', err);
+  }
+
   const market = marketData || (await loadMarketData());
   const ctLots = [];
   Object.values(market || {}).forEach((entry) => {
     if (!entry || !Array.isArray(entry.lots)) return;
     entry.lots.forEach((l) => {
+      if (verifiedCoinIds.has(l.coinId)) return;
       ctLots.push({
         market: 'eu',
         coinId: l.coinId,
@@ -293,10 +314,12 @@ export async function loadEuSalesData(marketData = null) {
   });
 
   return {
-    sales: ctLots,
+    sales: realAuctionLots.concat(ctLots),
     sourceType: 'coinstrail',
     sourceLabel: 'Европа (аукционы)',
-    sourceDetail: 'data/coinstrailMarket.json',
+    sourceDetail: realAuctionLots.length
+      ? 'data/euAuctionSales.json + data/coinstrailMarket.json'
+      : 'data/coinstrailMarket.json',
   };
 }
 
