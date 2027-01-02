@@ -840,6 +840,31 @@ export function renderCalculatorPage(container, { getCategoryMarketStats, getRec
 }
 
 // === КОМПАКТНЫЙ ЛИПКИЙ КАЛЬКУЛЯТОР В ПРАВОЙ КОЛОНКЕ НА ВСЕХ СТРАНИЦАХ ===
+const FORMAT_DEFS = [
+  { key: 'raw', label: 'Голая' },
+  { key: 'ru', label: 'РФ-слаб' },
+  { key: 'intl', label: 'NGC / PCGS' },
+];
+
+const SLAB_GRADE_OPTIONS = [
+  { key: 'all', label: 'Все' },
+  { key: 'AU', label: 'AU' },
+  { key: 'MS60-61', label: 'MS60–61' },
+  { key: 'MS62', label: 'MS62' },
+  { key: 'MS63', label: 'MS63' },
+  { key: 'MS64', label: 'MS64' },
+  { key: 'MS65', label: 'MS65' },
+  { key: 'MS66', label: 'MS66' },
+  { key: 'MS67+', label: 'MS67+' },
+];
+
+const RAW_GRADE_OPTIONS = [
+  { key: 'all', label: 'Все' },
+  { key: 'VF-XF', label: 'VF/XF' },
+  { key: 'AU', label: 'AU' },
+  { key: 'UNC', label: 'UNC' },
+];
+
 const stickyPrefs = {
   selectedCatId: 'nikolai-10r',
   selectedCoinId: null,
@@ -848,6 +873,8 @@ const stickyPrefs = {
   targetPct: 5,
   qty: 1,
   mobileOpen: false,
+  format: 'ru',
+  gradeBucket: 'all',
 };
 
 const stickyCoinDeals = new Map();
@@ -855,6 +882,7 @@ const stickyCoinDeals = new Map();
 export function renderStickyCoinCalculator(container, options = {}) {
   if (!container) return;
   const {
+    pageMode = 'home',
     activeCatId = null,
     coin = null,
     cisAvgUsd = null,
@@ -862,8 +890,11 @@ export function renderStickyCoinCalculator(container, options = {}) {
     cisBreakdown = null,
     getCategoryMarketStats = null,
     getRecentMarketHints = null,
+    getGradedMarketHint = null,
     onRatesRefreshed = null,
   } = options;
+
+  const isContextual = (pageMode === 'coin' || pageMode === 'category') && typeof getGradedMarketHint === 'function';
 
   if (coin && coin.id && coin.categoryId && CALC_COINS.some((c) => c.id === coin.categoryId)) {
     stickyPrefs.selectedCatId = coin.categoryId;
@@ -887,7 +918,8 @@ export function renderStickyCoinCalculator(container, options = {}) {
 
     const matchesPageCoin = Boolean(coin && activeCoinId && coin.id === activeCoinId);
     const catMkt = typeof getCategoryMarketStats === 'function' ? getCategoryMarketStats(selectedId) : null;
-    const effHints = typeof getRecentMarketHints === 'function'
+
+    const effHints = (!isContextual && typeof getRecentMarketHints === 'function')
       ? getRecentMarketHints({ catId: selectedId, coinId: activeCoinId })
       : {
         raw: { avgUsd: (matchesPageCoin && cisBreakdown?.raw?.avgUsd) || catMkt?.cisBreakdown?.raw?.avgUsd || null, count: 0, periodLabel: 'все' },
@@ -895,9 +927,24 @@ export function renderStickyCoinCalculator(container, options = {}) {
         intl: { avgUsd: (matchesPageCoin && cisBreakdown?.intl?.avgUsd) || catMkt?.cisBreakdown?.intl?.avgUsd || null, count: 0, periodLabel: 'все' },
         eu: { avgUsd: (matchesPageCoin && euAvgUsd) || catMkt?.euAvgUsd || null, count: 0, periodLabel: 'все' },
       };
-    const effRawAvg = effHints.raw?.avgUsd || null;
+
+    const gradedHint = isContextual
+      ? getGradedMarketHint({
+        catId: selectedId,
+        coinId: activeCoinId,
+        format: stickyPrefs.format,
+        gradeBucket: stickyPrefs.gradeBucket,
+      })
+      : null;
+
+    const effRawAvg = isContextual
+      ? (gradedHint?.cis?.avgUsd || gradedHint?.eu?.avgUsd || null)
+      : (effHints.raw?.avgUsd || null);
     const effCisFallback = matchesPageCoin && cisAvgUsd ? cisAvgUsd : (catMkt?.cisAvgUsd || null);
-    const dealKey = activeCoinId ? `coin:${activeCoinId}` : `cat:${selectedId}`;
+
+    const dealKey = isContextual
+      ? `${activeCoinId ? `coin:${activeCoinId}` : `cat:${selectedId}`}:${stickyPrefs.format}:${stickyPrefs.gradeBucket}`
+      : (activeCoinId ? `coin:${activeCoinId}` : `cat:${selectedId}`);
 
     function getDealState() {
       const curr = stickyPrefs.inputCurrency;
@@ -938,17 +985,78 @@ export function renderStickyCoinCalculator(container, options = {}) {
       ? `${coinDef.short} · ${formatCoinVariantLabel(activeCoinObj)} · ${fmtNum(coinDef.weightGr, coinDef.weightGr % 1 === 0 ? 1 : 2)} г (900)`
       : `${coinDef.label} · ${fmtNum(coinDef.weightGr, coinDef.weightGr % 1 === 0 ? 1 : 2)} г (900)`;
 
+    let selectorBlockHtml = '';
+    if (isContextual) {
+      const fmtButtonsHtml = FORMAT_DEFS.map((f) => (
+        `<button type="button" class="sticky-format-btn ${stickyPrefs.format === f.key ? 'active' : ''}" data-sfmt="${f.key}">${escapeHtml(f.label)}</button>`
+      )).join('');
+
+      const gradeList = stickyPrefs.format === 'raw'
+        ? RAW_GRADE_OPTIONS
+        : [
+          ...SLAB_GRADE_OPTIONS,
+          ...((gradedHint?.hasProof || (activeCoinObj && activeCoinObj.mintageProof && activeCoinObj.mintageProof !== '-'))
+            ? [{ key: 'PF', label: 'PF' }]
+            : []),
+        ];
+      const gradeButtonsHtml = gradeList.map((g) => {
+        const gc = gradedHint?.gradeCounts?.[g.key];
+        const cnt = pageMode === 'coin' && activeCoinId ? (gc?.coinCount || 0) : (gc?.catCount || 0);
+        const totalAvail = (gc?.coinCount || 0) + (gc?.catCount || 0);
+        const dimCls = g.key !== 'all' && totalAvail === 0 ? 'is-dim' : '';
+        return `<button type="button" class="sticky-grade-btn ${stickyPrefs.gradeBucket === g.key ? 'active' : ''} ${dimCls}" data-sgrade="${escapeHtml(g.key)}">${escapeHtml(g.label)}${g.key !== 'all' && cnt > 0 ? `<span class="grade-cnt">${cnt}</span>` : ''}</button>`;
+      }).join('');
+
+      const yearSelectHtml = pageMode === 'category'
+        ? `<select id="stickyCoinVariantSelect" class="sticky-variant-select" aria-label="Год и разновидность">${buildVariantOptionsHtml(selectedId, activeCoinId)}</select>`
+        : '';
+
+      selectorBlockHtml = `
+        <div class="sticky-selector-block">
+          ${yearSelectHtml}
+          <div class="sticky-format-toggle" role="group" aria-label="Вид: голая или слаб">
+            ${fmtButtonsHtml}
+          </div>
+          <div class="sticky-grade-block">
+            <div class="sticky-grade-label">${stickyPrefs.format === 'raw' ? 'Сохранность (голая)' : 'Грейд слаба (MS / AU / PF)'}</div>
+            <div class="sticky-grade-pills" role="group" aria-label="Грейд">
+              ${gradeButtonsHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      selectorBlockHtml = `
+        <div class="sticky-selector-block">
+          <div class="sticky-type-toggle" role="group" aria-label="Вид монеты">
+            <button type="button" class="sticky-type-btn ${!isSower ? 'active' : ''}" data-stype="nikolai">Николай II</button>
+            <button type="button" class="sticky-type-btn ${isSower ? 'active' : ''}" data-stype="chervonets">Сеятель (СССР)</button>
+          </div>
+          <div class="sticky-denom-pills ${isSower ? 'is-single' : ''}" role="group" aria-label="Номинал">
+            ${denomHtml}
+          </div>
+          <select id="stickyCoinVariantSelect" class="sticky-variant-select" aria-label="Год и разновидность">
+            ${buildVariantOptionsHtml(selectedId, activeCoinId)}
+          </select>
+        </div>
+      `;
+    }
+
+    const headTitleText = pageMode === 'coin'
+      ? 'Калькулятор монеты (РБ)'
+      : (pageMode === 'category' ? `Калькулятор · ${coinDef.short}` : 'Калькулятор закупа (РБ)');
+
     container.innerHTML = `
       <div class="sticky-calc-card ${stickyPrefs.mobileOpen ? 'is-open' : ''}">
         <button type="button" class="sticky-mobile-toggle" id="stickyMobileToggle" aria-expanded="${stickyPrefs.mobileOpen ? 'true' : 'false'}">
-          <span class="sticky-mobile-title">Калькулятор закупа (РБ) · <strong>${fmtNum(rate900, 2)} BYN/г</strong></span>
+          <span class="sticky-mobile-title">${escapeHtml(headTitleText)} · <strong>${fmtNum(rate900, 2)} BYN/г</strong></span>
           <span class="sticky-mobile-chev">${stickyPrefs.mobileOpen ? '▲' : '▼'}</span>
         </button>
 
         <div class="sticky-calc-body">
           <div class="sticky-calc-head">
             <div>
-              <h3 class="sticky-calc-title">Калькулятор закупа (РБ)</h3>
+              <h3 class="sticky-calc-title">${escapeHtml(headTitleText)}</h3>
               <div class="sticky-calc-sub">${escapeHtml(subtitleText)}</div>
             </div>
             <div class="sticky-calc-head-actions">
@@ -957,18 +1065,7 @@ export function renderStickyCoinCalculator(container, options = {}) {
             </div>
           </div>
 
-          <div class="sticky-selector-block">
-            <div class="sticky-type-toggle" role="group" aria-label="Вид монеты">
-              <button type="button" class="sticky-type-btn ${!isSower ? 'active' : ''}" data-stype="nikolai">Николай II</button>
-              <button type="button" class="sticky-type-btn ${isSower ? 'active' : ''}" data-stype="chervonets">Сеятель (СССР)</button>
-            </div>
-            <div class="sticky-denom-pills ${isSower ? 'is-single' : ''}" role="group" aria-label="Номинал">
-              ${denomHtml}
-            </div>
-            <select id="stickyCoinVariantSelect" class="sticky-variant-select" aria-label="Год и разновидность">
-              ${buildVariantOptionsHtml(selectedId, activeCoinId)}
-            </select>
-          </div>
+          ${selectorBlockHtml}
 
           <div class="sticky-bsdm-strip">
             <div>
@@ -1014,7 +1111,7 @@ export function renderStickyCoinCalculator(container, options = {}) {
             </div>
             <div class="sticky-hints-wrap">
               <div class="sticky-hints-head">
-                <span>Средние цены (недавние)</span>
+                <span>${isContextual ? 'Средняя по выбранному грейду' : 'Средние цены (недавние)'}</span>
                 <span>клик → в продажу</span>
               </div>
               <div class="sticky-hints-grid" id="stickyHintsGrid"></div>
@@ -1051,7 +1148,26 @@ export function renderStickyCoinCalculator(container, options = {}) {
 
       const hintsGridEl = container.querySelector('#stickyHintsGrid');
       if (hintsGridEl) {
-        hintsGridEl.innerHTML = buildHintTilesHtml(effHints, curr, sell);
+        if (isContextual && gradedHint) {
+          const fmtLabel = FORMAT_DEFS.find((f) => f.key === stickyPrefs.format)?.label || stickyPrefs.format;
+          const gLabel = stickyPrefs.gradeBucket === 'all' ? '' : ` ${stickyPrefs.gradeBucket}`;
+          const buildTile = (label, d, cls) => {
+            if (!d || !d.avgUsd || d.avgUsd <= 0) {
+              return `<button type="button" class="sticky-hint-tile ${cls} is-empty" disabled><span class="sticky-hint-label">${escapeHtml(label)}</span><span class="sticky-hint-price">—</span><span class="sticky-hint-meta">нет проходов</span></button>`;
+            }
+            const val = roundInputAmount(convertFromUsd(d.avgUsd, curr), curr);
+            const isActive = sell > 0 && Math.abs(sell - val) <= Math.max(1, val * 0.005);
+            const metaParts = [`${d.count} пр.`];
+            if (d.periodLabel) metaParts.push(d.periodLabel);
+            if (d.isCategoryFallback) metaParts.push('по ном.');
+            return `<button type="button" class="sticky-hint-tile ${cls} ${isActive ? 'active' : ''}" data-hint-val="${val}" title="Подставить в продажу: ${formatMoney(val, curr)}"><span class="sticky-hint-label">${escapeHtml(label)}</span><span class="sticky-hint-price">${formatMoney(val, curr)}</span><span class="sticky-hint-meta">${escapeHtml(metaParts.join(' · '))}</span></button>`;
+          };
+          hintsGridEl.innerHTML =
+            buildTile(`СНГ · ${fmtLabel}${gLabel}`, gradedHint.cis, '') +
+            buildTile(`Европа (EU)${gLabel}`, gradedHint.eu, 'is-eu');
+        } else {
+          hintsGridEl.innerHTML = buildHintTilesHtml(effHints, curr, sell);
+        }
         hintsGridEl.querySelectorAll('[data-hint-val]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const val = parseFloat(btn.dataset.hintVal);
@@ -1131,6 +1247,25 @@ export function renderStickyCoinCalculator(container, options = {}) {
     container.querySelector('#stickyCoinVariantSelect')?.addEventListener('change', (e) => {
       stickyPrefs.selectedCoinId = e.target.value || null;
       renderWidget();
+    });
+
+    container.querySelectorAll('[data-sfmt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextFmt = btn.dataset.sfmt;
+        if (!nextFmt || nextFmt === stickyPrefs.format) return;
+        stickyPrefs.format = nextFmt;
+        stickyPrefs.gradeBucket = 'all';
+        renderWidget();
+      });
+    });
+
+    container.querySelectorAll('[data-sgrade]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextG = btn.dataset.sgrade;
+        if (!nextG || nextG === stickyPrefs.gradeBucket) return;
+        stickyPrefs.gradeBucket = nextG;
+        renderWidget();
+      });
     });
 
     container.querySelectorAll('[data-scurr]').forEach((btn) => {

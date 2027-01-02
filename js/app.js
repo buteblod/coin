@@ -331,6 +331,85 @@ function getRecentMarketHints({ catId, coinId = null } = {}) {
   };
 }
 
+function classifyCalcGradeBucket(sale) {
+  const g = String((sale && (sale.grade || sale.condition)) || '').toUpperCase();
+  if (/PF\s*\d*|PROOF/.test(g)) return 'PF';
+  if (/MS\s*(6[7-9]|70)/.test(g)) return 'MS67+';
+  if (/MS\s*66/.test(g)) return 'MS66';
+  if (/MS\s*65/.test(g)) return 'MS65';
+  if (/MS\s*64/.test(g)) return 'MS64';
+  if (/MS\s*63/.test(g)) return 'MS63';
+  if (/MS\s*62/.test(g)) return 'MS62';
+  if (/MS\s*6[01]/.test(g)) return 'MS60-61';
+  if (/\bAU\b|AU\s*5\d|AUNC/.test(g)) return 'AU';
+  if (/\bUNC\b|\bBU\b/.test(g)) return 'UNC';
+  if (/\bXF\b|\bEF\b|\bVF\b|XF\s*4\d|VF\s*\d/.test(g)) return 'VF-XF';
+  return '';
+}
+
+function getGradedMarketHint({ catId, coinId = null, format = 'raw', gradeBucket = 'all' } = {}) {
+  const catCoins = catId ? getCoinsByCategory(catId) : [];
+  const catCis = [];
+  const catEu = [];
+  catCoins.forEach((c) => {
+    (appState.cisSalesByCoin.get(c.id) || []).forEach((s) => catCis.push(s));
+    (appState.euSalesByCoin.get(c.id) || []).forEach((s) => catEu.push(s));
+  });
+
+  const coinCis = coinId ? (appState.cisSalesByCoin.get(coinId) || []) : [];
+  const coinEu = coinId ? (appState.euSalesByCoin.get(coinId) || []) : [];
+
+  const filterCis = (list) => list.filter((s) => (s.slabGroup || classifySlabGroup(s.grader)) === format);
+  const filterEu = (list) => {
+    if (format === 'intl') {
+      const intlOnly = list.filter((s) => (s.slabGroup || classifySlabGroup(s.grader)) === 'intl');
+      return intlOnly.length ? intlOnly : list;
+    }
+    if (format === 'raw') {
+      return list.filter((s) => !s.grader || (s.slabGroup || classifySlabGroup(s.grader)) === 'raw');
+    }
+    return list;
+  };
+  const filterGrade = (list) => (gradeBucket === 'all' ? list : list.filter((s) => classifyCalcGradeBucket(s) === gradeBucket));
+
+  const catCisFmt = filterCis(catCis);
+  const coinCisFmt = filterCis(coinCis);
+  const catEuFmt = filterEu(catEu);
+  const coinEuFmt = filterEu(coinEu);
+
+  const countBuckets = (list) => {
+    const counts = { all: list.length };
+    list.forEach((s) => {
+      const b = classifyCalcGradeBucket(s);
+      if (b) counts[b] = (counts[b] || 0) + 1;
+    });
+    return counts;
+  };
+  const coinCounts = countBuckets(coinCisFmt);
+  const catCounts = countBuckets(catCisFmt);
+  const gradeCounts = {};
+  const allKeys = new Set([...Object.keys(coinCounts), ...Object.keys(catCounts)]);
+  allKeys.forEach((k) => {
+    gradeCounts[k] = { coinCount: coinCounts[k] || 0, catCount: catCounts[k] || 0 };
+  });
+
+  const resolve = (coinList, catList) => {
+    if (coinId && coinList.length > 0) {
+      const cs = computeRecentStats(coinList, 90);
+      if (cs.count > 0 && cs.avgUsd) return { ...cs, isCategoryFallback: false };
+    }
+    const cats = computeRecentStats(catList, 90);
+    return { ...cats, isCategoryFallback: Boolean(coinId && cats.count > 0) };
+  };
+
+  return {
+    cis: resolve(filterGrade(coinCisFmt), filterGrade(catCisFmt)),
+    eu: resolve(filterGrade(coinEuFmt), filterGrade(catEuFmt)),
+    gradeCounts,
+    hasProof: (catCounts.PF || 0) > 0 || (coinCounts.PF || 0) > 0 || catEu.some((s) => classifyCalcGradeBucket(s) === 'PF'),
+  };
+}
+
 function getCisCoinStats(coinId, includeCommission = true) {
   const coinSales = appState.cisSalesByCoin.get(coinId) || [];
   const priced = coinSales.filter((s) => typeof s.priceUsd === 'number' && s.priceUsd > 0);
@@ -647,7 +726,7 @@ function formatMetalMultiCurrency(specs) {
   return { html, title };
 }
 
-function renderGlobalStickyCalculator({ activeCatId = null, coin = null, cisAvgUsd = null, euAvgUsd = null, cisBreakdown = null } = {}) {
+function renderGlobalStickyCalculator({ pageMode = 'home', activeCatId = null, coin = null, cisAvgUsd = null, euAvgUsd = null, cisBreakdown = null } = {}) {
   const aside = document.getElementById('globalStickyAside');
   const calcEl = document.getElementById('globalStickyCalc');
   if (!aside || !calcEl) return;
@@ -657,6 +736,7 @@ function renderGlobalStickyCalculator({ activeCatId = null, coin = null, cisAvgU
   }
   aside.hidden = false;
   renderStickyCoinCalculator(calcEl, {
+    pageMode,
     activeCatId,
     coin,
     cisAvgUsd,
@@ -664,6 +744,7 @@ function renderGlobalStickyCalculator({ activeCatId = null, coin = null, cisAvgU
     cisBreakdown,
     getCategoryMarketStats,
     getRecentMarketHints,
+    getGradedMarketHint,
     onRatesRefreshed: () => {
       renderTopbarMeta();
       route();
@@ -773,7 +854,7 @@ function renderHomePage() {
     });
   });
 
-  renderGlobalStickyCalculator({ activeCatId: null });
+  renderGlobalStickyCalculator({ pageMode: 'home', activeCatId: null });
   document.title = 'Каталог золотых монет: Николай II и Червонец РСФСР/СССР';
 }
 
@@ -905,7 +986,7 @@ function renderCategoryPage(categoryId) {
     });
   });
 
-  renderGlobalStickyCalculator({ activeCatId: cat.id });
+  renderGlobalStickyCalculator({ pageMode: 'category', activeCatId: cat.id });
   document.title = `${cat.title} — Каталог золотых монет`;
 }
 
@@ -1101,6 +1182,7 @@ function renderCoinPage(coinId, keepFilters = false) {
   const euStats = getEuCoinStats(coin.id, true);
   const cisBreakdown = getCisBreakdown(coin.id, true);
   renderGlobalStickyCalculator({
+    pageMode: 'coin',
     activeCatId: cat.id,
     coin,
     cisAvgUsd: cisStats.avgUsd,
