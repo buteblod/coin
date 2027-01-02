@@ -1431,13 +1431,13 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
       : '';
     return `
       <tr>
-        ${showMarketCol ? `<td>${marketTag}</td>` : ''}
-        <td>${escapeHtml(s.date)}</td>
-        <td>${tierBadgeHtml}${escapeHtml(s.auction)}</td>
-        <td>${lotHtml}</td>
-        <td><span class="grade-pill ${graderCls}">${escapeHtml(gradeLabel)}</span></td>
-        <td class="num">${priceDisplay}${commHint}</td>
-        <td>${escapeHtml(s.note)}</td>
+        ${showMarketCol ? `<td class="col-market">${marketTag}</td>` : ''}
+        <td class="col-date">${escapeHtml(s.date)}</td>
+        <td class="col-auction">${tierBadgeHtml}${escapeHtml(s.auction)}</td>
+        <td class="col-lot">${lotHtml}</td>
+        <td class="col-grade"><span class="grade-pill ${graderCls}">${escapeHtml(gradeLabel)}</span></td>
+        <td class="num col-price">${priceDisplay}${commHint}</td>
+        <td class="col-note">${escapeHtml(s.note)}</td>
       </tr>
     `;
   }).join('');

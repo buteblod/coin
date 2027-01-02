@@ -1013,7 +1013,7 @@ button, select, input {
 /* === КОНТЕНТ === */
 .content {
   padding: 26px 28px 40px;
-  max-width: 1180px;
+  max-width: 1460px;
   width: 100%;
   flex: 1;
 }
@@ -1549,7 +1549,7 @@ button, select, input {
 .sales-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 680px;
+  min-width: 920px;
 }
 
 .sales-table th {
@@ -1576,10 +1576,21 @@ button, select, input {
   vertical-align: middle;
 }
 
-.sales-table td:nth-child(1),
-.sales-table td:nth-child(3),
-.sales-table td:nth-child(5) {
+.sales-table td.col-market,
+.sales-table td.col-date,
+.sales-table td.col-lot,
+.sales-table td.col-grade,
+.sales-table td.col-price {
   white-space: nowrap;
+}
+
+.sales-table td.col-auction {
+  min-width: 170px;
+}
+
+.sales-table td.col-note {
+  min-width: 240px;
+  line-height: 1.4;
 }
 
 .sales-table tbody tr:hover {
