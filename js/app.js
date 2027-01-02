@@ -33,7 +33,7 @@ import {
   clearCustomSource,
 } from './dataLoader.js';
 import { renderSalesChart, destroyChart } from './chart.js';
-import { renderCalculatorPage } from './calculator.js';
+import { renderCalculatorPage, renderStickyCoinCalculator } from './calculator.js';
 
 const CURRENCY_STORAGE_KEY = 'gold_coins_currency_v1';
 const MARKET_STORAGE_KEY = 'gold_coins_market_v1';
@@ -611,6 +611,7 @@ function renderHomePage() {
       : 'Два рынка рядом: <strong>EU</strong> — Европа (аукционы, с комиссией) и <strong>СНГ</strong> — Мешок (цена на руки, 2026)');
 
   const content = document.getElementById('appContent');
+  content.classList.remove('content-with-aside');
   content.innerHTML = `
     <div class="home-header">
       <div>
@@ -722,6 +723,7 @@ function renderCategoryPage(categoryId) {
   }).join('');
 
   const content = document.getElementById('appContent');
+  content.classList.remove('content-with-aside');
   content.innerHTML = `
     <h1 class="page-title">${escapeHtml(cat.title)}</h1>
 
@@ -890,10 +892,13 @@ function renderCoinPage(coinId, keepFilters = false) {
   const cisTotalCount = cisSales.length;
 
   const content = document.getElementById('appContent');
+  content.classList.add('content-with-aside');
   content.innerHTML = `
     <h1 class="page-title">${escapeHtml(title)}</h1>
 
-    <section class="card coin-detail-top">
+    <div class="coin-page-layout">
+      <div class="coin-page-main">
+        <section class="card coin-detail-top">
       <div class="coin-detail-pair">
         <img src="${images.obv}" alt="${escapeHtml(title)} — аверс" />
         <img src="${images.rev}" alt="${escapeHtml(title)} — реверс" />
@@ -946,7 +951,12 @@ function renderCoinPage(coinId, keepFilters = false) {
       </div>
 
       <div id="marketTabBody"></div>
-    </section>
+        </section>
+      </div>
+      <aside class="coin-page-aside" aria-label="Калькулятор закупа (Беларусь)">
+        <div id="coinStickyCalc"></div>
+      </aside>
+    </div>
   `;
 
   content.querySelectorAll('.market-tab').forEach((btn) => {
@@ -959,6 +969,24 @@ function renderCoinPage(coinId, keepFilters = false) {
   });
 
   renderMarketTabBody(coin, specs, euSales, cisSales, market, useEuMarket);
+
+  const stickyEl = document.getElementById('coinStickyCalc');
+  if (stickyEl) {
+    const cisStats = getCisCoinStats(coin.id, true);
+    const euStats = getEuCoinStats(coin.id, true);
+    renderStickyCoinCalculator(stickyEl, {
+      coin,
+      cat,
+      specs,
+      cisAvgUsd: cisStats.avgUsd,
+      euAvgUsd: euStats.avgUsd,
+      onRatesRefreshed: () => {
+        renderTopbarMeta();
+        renderCoinPage(coin.id, true);
+      },
+    });
+  }
+
   document.title = `${title} — Каталог золотых монет`;
 }
 
@@ -1536,8 +1564,9 @@ function renderCalculatorView() {
   ]);
   renderSidebar();
   closeMobileSidebar();
-  const mainEl = document.getElementById('pageContent');
+  const mainEl = document.getElementById('appContent');
   if (mainEl) {
+    mainEl.classList.remove('content-with-aside');
     renderCalculatorPage(mainEl, {
       getCategoryMarketStats,
       onRatesRefreshed: () => {
