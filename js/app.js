@@ -1333,7 +1333,7 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
           ${euStats.hasVerifiedEu
             ? 'Европа: реальные закрытые проходы Tier 1 + Tier 2 EU (Sincona, Künker, MDC, Gadoury, Palombo, WAG, Numisbalt, Katz, Wójcicki, Pegasus; вес 1.0). US/JP (Heritage, Stack\'s Bowers, Goldberg) выделены отдельно, Blacklist исключён.'
             : (useEuMarket
-              ? `Сводка по европейским аукционам${appState.filters.includeCommission ? ' (с комиссией аукциона)' : ' (без комиссии)'}. Цены отдельных лотов закрыты подпиской — загрузить свои можно через «Обновить цены».`
+              ? `Сводка по европейским аукционам${appState.filters.includeCommission ? ' (с комиссией аукциона)' : ' (без комиссии)'}.`
               : 'По данным подключённой таблицы Европы (EU).')}
         </div>
       `;
@@ -1418,7 +1418,7 @@ function updateCoinAnalytics(coin, specs, euSales, cisSales, market, useEuMarket
     const hasPrice = typeof s.effectiveUsd === 'number' && s.effectiveUsd > 0;
     const priceDisplay = hasPrice
       ? `<strong>${formatMoney(convertFromUsd(s.effectiveUsd, appState.currency), appState.currency)}</strong>`
-      : `<span class="price-locked">По подписке</span>`;
+      : `<span style="color:#98a2b3;">—</span>`;
     const commHint = (appState.filters.includeCommission && s.commissionPct > 0)
       ? `<div style="font-size:10.5px;color:#667085;">комиссия ${s.commissionPct}%</div>`
       : (isCis ? `<div style="font-size:10.5px;color:#047857;">без комиссии</div>` : '');
